@@ -51,6 +51,12 @@ describe("parseTaskInput", () => {
     ["1h 30 write essay", { title: "1h 30 write essay" }],
     ["100m sprint training", { title: "100m sprint training" }],
     ["24 hour gym signup", { title: "24 hour gym signup" }],
+    ["45min essay", { title: "essay", estimateMin: 45 }],
+    ["2 hours math homework", { title: "math homework", estimateMin: 120 }],
+    ["1h 30 min write essay", { title: "write essay", estimateMin: 90 }],
+    ["45m - 2 chapters of biology", { title: "2 chapters of biology", estimateMin: 45 }],
+    ["45m - 60m essay", { title: "45m - 60m essay" }],
+    ["5m-10m run", { title: "5m-10m run" }],
     ["1 minute pitch", { title: "1 minute pitch" }],
     ["3M interview prep", { title: "3M interview prep" }],
     ["2m cable order", { title: "2m cable order" }],
@@ -60,6 +66,48 @@ describe("parseTaskInput", () => {
     ["Sleep 90h", { title: "Sleep", estimateMin: 1440 }],
   ])("%s", (input, expected) => {
     expect(parseTaskInput(input)).toEqual({ tag: undefined, ...expected });
+  });
+});
+
+describe("parseTaskInput with every way of writing a time", () => {
+  const times: [text: string, minutes: number][] = [
+    ["45m", 45], ["45min", 45], ["45 min", 45], ["45 mins", 45], ["45 minutes", 45],
+    ["1h", 60], ["1hr", 60], ["1 hour", 60], ["2 hours", 120], ["1.5h", 90], ["1h30", 90],
+    ["1h30m", 90], ["1h 30m", 90], ["1h 30 min", 90], ["1 hour 30 minutes", 90], ["1 hour and 30 minutes", 90],
+  ];
+  const titles = [
+    "Write essay", "2 chapters of biology", "Read chapter 4", "Fix issue #123", "Team check in", "Run 5k",
+    "Read pages 30-45", "C# homework", "1:1 with Sam", "Prep 5 minute talk", "Clean (kitchen, bath)",
+  ];
+  const after = [" T", " - T", ", T", ": T", " for T", " ~T", " ~ T", " about T", " (T)", " [T]", " (about T)", " T."];
+  const before = ["T: ", "T - ", "T, ", "T of "];
+  const cases = titles.flatMap((title) =>
+    times.flatMap(([time, minutes]) => [
+      ...after.map((form) => ({ input: title + form.replace("T", time), title, minutes })),
+      ...before.map((form) => ({ input: form.replace("T", time) + title, title, minutes })),
+    ]),
+  );
+
+  it("reads the time and leaves exactly the title", () => {
+    const wrong = cases.flatMap(({ input, title, minutes }) => {
+      const parsed = parseTaskInput(`${input} #tag`);
+      const right = parsed.title === title && parsed.estimateMin === minutes && parsed.tag === "tag";
+      return right ? [] : [{ input, ...parsed }];
+    });
+    expect(wrong).toEqual([]);
+  });
+
+  it("with only a space after a leading time, reads it exactly or leaves the text alone", () => {
+    const wrong = titles.flatMap((title) =>
+      times.flatMap(([time, minutes]) => {
+        const input = `${time} ${title}`;
+        const parsed = parseTaskInput(input);
+        const read = parsed.title === title && parsed.estimateMin === minutes;
+        const untouched = parsed.title === input && parsed.estimateMin === undefined;
+        return read || untouched ? [] : [{ input, ...parsed }];
+      }),
+    );
+    expect(wrong).toEqual([]);
   });
 });
 

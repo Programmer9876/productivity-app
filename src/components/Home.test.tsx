@@ -243,15 +243,14 @@ describe("safety", () => {
     expect(stored().lastActiveDate).toBe("2025-05-21");
   });
 
-  it("pauses the round in progress when signing out", async () => {
+  it("saves the round in progress before signing out", async () => {
     const user = open();
     await user.click(button("Start"));
     vi.setSystemTime(NOON + 3 * MINUTE);
     await user.click(button("Sign out"));
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
-    vi.setSystemTime(NOON + 60 * MINUTE);
-    expect(button("Resume")).toBeInTheDocument();
-    expect(screen.getByRole("timer")).toHaveTextContent("22:00");
+    expect(Object.values(stored().sessions!)).toEqual([{ startedAt: NOON, seconds: 180 }]);
+    expect(button("Start")).toBeInTheDocument();
   });
 
   it("warns before leaving or signing out with unsaved changes", async () => {

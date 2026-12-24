@@ -18,18 +18,21 @@ export default function Home() {
   const [showSettings, setShowSettings] = useState(false);
   const offline = useOffline();
   const [signingOut, setSigningOut] = useState(false);
-  const { timer, toggle } = useTimer();
+  const { stop } = useTimer();
   const { settled } = useToast();
 
   const handleSignOut = async () => {
     setSigningOut(true);
-    const leave =
-      (await settled()) ||
-      window.confirm("Some changes haven't been saved yet. Sign out and lose them?");
-    if (leave) {
-      // Paused, it waits for the next sign-in instead of running on without the user.
-      if (timer.status === "running") toggle();
-      await signOut(auth);
+    let accepted = false;
+    const canLeave = async () => {
+      if (accepted || (await settled())) return true;
+      accepted = window.confirm("Some changes haven't been saved yet. Sign out and lose them?");
+      return accepted;
+    };
+    // Checked twice, because ending the round is itself a change to save.
+    if (await canLeave()) {
+      stop();
+      if (await canLeave()) await signOut(auth);
     }
     setSigningOut(false);
   };

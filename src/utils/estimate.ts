@@ -204,6 +204,14 @@ const HOURS = String.raw`(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)`;
 const MINUTES = String.raw`(\d+)\s*(?:m|mins?|minutes?)`;
 /** "45m", "1.5 hours", "1h30", "1h 30m", "1 hour and 30 minutes". */
 const TIME = String.raw`(?:${HOURS}(?:\s*(?:,|and)?\s*${MINUTES}|(\d{2}))?|${MINUTES})`;
+const AMOUNT = String.raw`\d+\s*(?:h|hrs?|hours?|m|mins?|minutes?)\b`;
+/**
+ * The forms that can stand in front of a title with nothing in between. Not "1
+ * minute" or "24 hour", which describe what follows, nor "100m", a distance.
+ */
+const LEADING_TIME =
+  String.raw`(?:(\d(?:\.\d+)?|1[0-2])(?:h|\s?(?:hrs?|hours))(?:\s?(\d+)\s?(?:m|mins?|minutes)|(\d{2}))?` +
+  String.raw`|([5-9]|[1-8]\d|90)(?:m|\s?(?:mins?|minutes)))`;
 const APPROX = String.raw`(?:~|about)\s*`;
 /** Tags may follow the time. */
 const END = String.raw`\.?(?=(?:\s+#\S+)*$)`;
@@ -218,10 +226,13 @@ const TIME_PATTERNS = [
   new RegExp(String.raw`(?:^|\s)[(\[](?:${APPROX})?${TIME}[)\]]${END}`, "i"),
   // "Write essay for 45m"
   new RegExp(String.raw`(?:^|\s)(?:${APPROX}|for\s+)?${TIME}${END}`, "i"),
-  // "45 min: write essay", "20 minutes of reading"
-  new RegExp(String.raw`^${TIME}(?:\s*[-–:,]\s*|\s+of\s+)(?=[^\s\d])`, "i"),
-  // "45m write essay", "1h30 write essay"
-  /^(?:(\d(?:\.\d+)?|1[0-2])h(?:\s?(\d+)m|(\d{2}))?|([5-9]|[1-8]\d|90)m)\s+(?:(?:for|to|on)\s+)?(?=[^\s\d])/,
+  // "45 min: write essay", "20 minutes of reading", but not the range "45m - 60m"
+  new RegExp(
+    String.raw`^${TIME}(?:\s*[-–:,]\s+(?!${AMOUNT})|\s*[-–:,](?=[^\s\d])|\s+of\s+)(?=\S)`,
+    "i",
+  ),
+  // "45m write essay", "1h30 write essay", "2 hours write essay"
+  new RegExp(String.raw`^${LEADING_TIME}\s+(?:(?:for|to|on)\s+)?(?=[^\s\d–:,-])`),
 ];
 
 /** After these words a time is part of the task: "meet at 8h30", "3 x 10m". */

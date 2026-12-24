@@ -63,7 +63,7 @@ export default function TaskForm() {
 
       {suggestion && (
         <div className="mt-3 space-y-2 text-sm">
-          <p aria-live="polite">
+          <p aria-live="polite" className="break-words">
             <strong>{formatMinutes(estimateMin)}</strong>
             {title !== input.trim() && ` for “${title}”${tag ? ` #${tag}` : ""}`}{" "}
             <span className="text-muted">
