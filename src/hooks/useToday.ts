@@ -1,7 +1,10 @@
 import { useEffect, useState } from "react";
 import { msUntilTomorrow, toDateKey } from "@/utils/date";
 
-/** Today's date key, updated at midnight and when the tab comes back into view. */
+/** Checked at least this often: a sleeping laptop can miss midnight. */
+const MAX_WAIT_MS = 60_000;
+
+/** Today's date key, updated at midnight. */
 export function useToday(): string {
   const [today, setToday] = useState(() => toDateKey());
 
@@ -10,10 +13,9 @@ export function useToday(): string {
     const refresh = () => {
       clearTimeout(timeout);
       setToday(toDateKey());
-      timeout = setTimeout(refresh, msUntilTomorrow(Date.now()) + 50);
+      timeout = setTimeout(refresh, Math.min(MAX_WAIT_MS, msUntilTomorrow(Date.now()) + 50));
     };
     refresh();
-    // Timers stop while a laptop sleeps, so midnight can pass unnoticed.
     document.addEventListener("visibilitychange", refresh);
     window.addEventListener("focus", refresh);
     return () => {

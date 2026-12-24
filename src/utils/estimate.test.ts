@@ -25,7 +25,18 @@ describe("parseTaskInput", () => {
     ["Write essay", { title: "Write essay" }],
     ["Run 5m intervals", { title: "Run 5m intervals" }],
     ["Read chapter 12", { title: "Read chapter 12" }],
-    ["Fix bug #42a", { title: "Fix bug", tag: "42a" }],
+    ["Study 1h30", { title: "Study", estimateMin: 90 }],
+    ["Read paper 1 hour and 30 minutes", { title: "Read paper", estimateMin: 90 }],
+    ["Read paper 2 hours, 15 minutes", { title: "Read paper", estimateMin: 135 }],
+    ["45m Write essay", { title: "Write essay", estimateMin: 45 }],
+    ["Write essay (45m)", { title: "Write essay", estimateMin: 45 }],
+    ["Write essay - about 45m.", { title: "Write essay", estimateMin: 45 }],
+    ["Write essay 45m #school #english", { title: "Write essay #english", estimateMin: 45, tag: "school" }],
+    ["Review PR #456 20m #work", { title: "Review PR #456", estimateMin: 20, tag: "work" }],
+    ["Close #42 and #43", { title: "Close #42 and #43" }],
+    ["Reduce token expiry to 24h", { title: "Reduce token expiry to 24h" }],
+    ["Essay due in 48h", { title: "Essay due in 48h" }],
+    ["Practice scales 3 x 10m", { title: "Practice scales 3 x 10m" }],
     ["45m", { title: "45m" }],
     ["Nap 0m", { title: "Nap 0m" }],
     ["  ", { title: "" }],
@@ -39,16 +50,39 @@ describe("suggestEstimate", () => {
   it("starts from a guess when there is no history", () => {
     expect(suggestEstimate("Reply to emails", undefined, [], none)).toEqual({ minutes: 10, basis: "guess", count: 0 });
     expect(suggestEstimate("Frobnicate", undefined, [], none).minutes).toBe(30);
-    expect(suggestEstimate("Email the report", undefined, [], none).minutes).toBe(90);
+    expect(suggestEstimate("Draft the report", undefined, [], none).minutes).toBe(90);
+    expect(suggestEstimate("Email the report", undefined, [], none).minutes).toBe(10);
+    expect(suggestEstimate("Planning", undefined, [], none).minutes).toBe(20);
   });
 
   it("learns from tasks with similar titles", () => {
     const tasks = [done("Write math essay", 100), done("Writing an art essay", 120), done("Do laundry", 15)];
     expect(suggestEstimate("Write history essay", undefined, tasks, none)).toEqual({
-      minutes: 100,
+      minutes: 110,
       basis: "similar",
       count: 2,
     });
+  });
+
+  it("needs more in common than one verb", () => {
+    const tasks = [done("Write essay", 120)];
+    expect(suggestEstimate("Write email", undefined, tasks, none).basis).toBe("guess");
+  });
+
+  it("follows the latest times of a task done often", () => {
+    const tasks = [
+      ...Array.from({ length: 8 }, () => done("Gym", 90)),
+      ...Array.from({ length: 8 }, () => done("Gym", 30)),
+    ];
+    expect(suggestEstimate("Gym", undefined, tasks, none)).toMatchObject({ minutes: 30, count: 8 });
+  });
+
+  it("trusts closer titles more", () => {
+    const tasks = [
+      done("Clean kitchen", 20), done("Clean kitchen", 20),
+      done("Clean kitchen floor tiles", 60), done("Clean kitchen floor tiles", 60),
+    ];
+    expect(suggestEstimate("Clean kitchen", undefined, tasks, none).minutes).toBe(20);
   });
 
   it("ignores numbers, so the next chapter matches the last one", () => {
@@ -62,8 +96,12 @@ describe("suggestEstimate", () => {
   });
 
   it("falls back to the tag", () => {
-    const tasks = [done("Lab prep", 50, { tag: "chem" }), done("Problem set", 70, { tag: "chem" })];
-    expect(suggestEstimate("Titration", "chem", tasks, none)).toMatchObject({ basis: "tag", count: 2 });
+    const tasks = [
+      done("Lab prep", 50, { tag: "chem" }),
+      done("Problem set", 70, { tag: "chem" }),
+      done("Sprints", 5, { tag: "gym" }),
+    ];
+    expect(suggestEstimate("Titration", "chem", tasks, none)).toMatchObject({ basis: "tag", count: 2, minutes: 60 });
   });
 
   it("only learns from finished tasks with a known time", () => {
@@ -93,6 +131,12 @@ describe("calibrate", () => {
   it("takes the typical overrun", () => {
     const tasks = [done("a", 30), done("b", 45), done("c", 300)];
     expect(calibrate(tasks, none)).toEqual({ factor: 1.5, count: 3 });
+  });
+
+  it("looks at the last 20 tasks and never corrects by more than 3 times", () => {
+    const old = Array.from({ length: 30 }, () => done("a", 30));
+    const recent = Array.from({ length: 20 }, () => done("a", 300));
+    expect(calibrate([...old, ...recent], none)).toEqual({ factor: 3, count: 20 });
   });
 
   it("leaves out accepted suggestions", () => {

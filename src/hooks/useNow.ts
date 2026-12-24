@@ -1,15 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useReducer } from "react";
 
-/** The current time, refreshed every `intervalMs`, or not at all when null. */
+/** The current time. Re-renders every `intervalMs`, or not at all when null. */
 export function useNow(intervalMs: number | null): number {
-  const [now, setNow] = useState(() => Date.now());
+  const [, tick] = useReducer((count: number) => count + 1, 0);
 
   useEffect(() => {
-    setNow(Date.now());
     if (intervalMs === null) return;
-    const interval = setInterval(() => setNow(Date.now()), intervalMs);
+    const interval = setInterval(tick, intervalMs);
     return () => clearInterval(interval);
   }, [intervalMs]);
 
-  return now;
+  return Date.now();
 }

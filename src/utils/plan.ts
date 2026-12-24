@@ -2,10 +2,10 @@ import { fromDateKey, addDays, toDateKey } from "@/utils/date";
 import type { Calibration } from "@/utils/estimate";
 import type { Settings, Task } from "@/types";
 
-/** Shown for a task that has already used up its estimate. */
+/** Left for a task that has used up its estimate but is still open. */
 const OVERRUN_MIN = 5;
-/** A `dayEnd` earlier than this means "past midnight". */
-const EARLIEST_EVENING_HOUR = 5;
+/** A `dayEnd` before noon means the night after, not the morning of. */
+const NOON = 12;
 
 /** What the estimate is expected to turn into, given how the user estimates. */
 export function expectedMinutes(task: Task, calibration?: Calibration): number {
@@ -18,7 +18,8 @@ export function remainingMinutes(
   spentSeconds: number,
   calibration?: Calibration,
 ): number {
-  return Math.max(OVERRUN_MIN, expectedMinutes(task, calibration) - spentSeconds / 60);
+  const expected = expectedMinutes(task, calibration);
+  return Math.max(Math.min(OVERRUN_MIN, expected), expected - spentSeconds / 60);
 }
 
 /** Breaks between focus rounds; none after the last one. */
@@ -37,7 +38,7 @@ export function dayEndsAt(dayEnd: string, now: number): number {
     date.setHours(hours, minutes);
     return date.getTime();
   };
-  if (hours >= EARLIEST_EVENING_HOUR || at(today) > now) return at(today);
+  if (hours >= NOON || at(today) > now) return at(today);
   return at(addDays(today, 1));
 }
 
@@ -48,7 +49,7 @@ export interface Plan {
   finishAt: number;
   /** Minutes the plan runs past the end of the day; 0 if it fits. */
   overMin: number;
-  /** Tasks to move to later for the rest to fit, last ones first. */
+  /** Tasks that do not fit once the ones before them are done. */
   defer: Task[];
 }
 
@@ -69,18 +70,18 @@ export function planDay(
   const workMin = minutes.reduce((sum, value) => sum + value, 0);
   const totalMin = withBreaks(workMin);
 
-  let keep = tasks.length;
-  let work = workMin;
-  while (keep > 0 && withBreaks(work) > available) {
-    keep -= 1;
-    work -= minutes[keep];
-  }
+  let kept = 0;
+  const defer = tasks.filter((_, index) => {
+    if (withBreaks(kept + minutes[index]) > available) return true;
+    kept += minutes[index];
+    return false;
+  });
 
   return {
     workMin,
     totalMin,
     finishAt: now + totalMin * 60_000,
     overMin: Math.max(0, totalMin - available),
-    defer: tasks.slice(keep),
+    defer,
   };
 }

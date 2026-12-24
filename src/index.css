@@ -36,9 +36,9 @@
     --cheat: 232 112 58;
     --cheat-ink: 245 148 104;
     --cheat-soft: 58 33 22;
-    --heat-1: 45 48 92;
-    --heat-2: 70 75 145;
-    --heat-3: 98 104 200;
+    --heat-1: 58 62 116;
+    --heat-2: 80 86 162;
+    --heat-3: 108 115 210;
     --heat-4: 143 149 255;
   }
 }
@@ -70,7 +70,7 @@
     @apply btn border-transparent bg-accent text-on-accent hover:border-transparent hover:opacity-90;
   }
   .btn-icon {
-    @apply inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink;
+    @apply inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink disabled:opacity-40;
   }
 }
 

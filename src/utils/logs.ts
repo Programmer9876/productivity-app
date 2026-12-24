@@ -41,7 +41,7 @@ export function collectLogs(user: StoredUser): LogEntry[] {
     for (const [key, record] of Object.entries(records)) {
       const source = record.tier ? "cheats" : "entries";
       const log = toLog(key, record, source, fromDateKey(day).getTime(), false);
-      // Test fixtures and imports can reuse a key across days, so key by both.
+      // The same key can turn up under two days, so key by time as well.
       logs.set(`${key}@${log.timestamp}`, log);
     }
   }

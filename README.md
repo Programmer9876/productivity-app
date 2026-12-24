@@ -6,10 +6,10 @@ Plan your day with time estimates that learn from you, focus on one task at a ti
 
 ## Features
 
-- **Tasks with time estimates.** Type `Write essay 45m #school`, or leave the time out and get a suggestion. Suggestions come from how long your similar tasks really took; until you have finished some, they are starting guesses.
+- **Tasks with time estimates.** Type `Write essay 45m #school`, or leave the time out and get a suggestion. Suggestions come from how long similar tasks really took you, measured by the timer or filled in when you finish. Without a similar task you get a starting guess.
 - **Day plan.** Shows how much work is left and when you'll finish, breaks included. It corrects for how far off your own estimates usually are, and offers to move tasks when the day is overbooked.
-- **Focus timer.** Focus rounds with short and long breaks. Time is tracked per task and survives a reload.
-- **Daily log.** Entries, plus cheats in three tiers. Finished tasks are logged for you.
+- **Focus timer.** Focus rounds with short and long breaks that start by themselves. Time is tracked per task and survives a reload.
+- **Daily log.** Entries, plus cheats in three tiers. Finished tasks are logged for you, and you can look back at earlier days.
 - **Trends.** Streaks, a commit graph, entries per day, clean days, focus time and how accurate your estimates are.
 - **Account.** Sign up, sign in, password reset, settings and a download of all your data.
 
@@ -74,4 +74,4 @@ Everything is stored under `users/<uid>/`:
 
 A log belongs to the local day of its timestamp. "Today" is worked out from that, so nothing is moved or deleted at midnight.
 
-`database.rules.json` lets people reach only their own data. Vercel does not deploy it; use `npx firebase-tools deploy --only database` to change the live rules.
+`database.rules.json` lets people reach only their own data. Vercel does not deploy it; change the live rules with `npx firebase-tools deploy --only database --project <project-id>`.

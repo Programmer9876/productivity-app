@@ -46,6 +46,14 @@ export function formatTime(timestamp: number): string {
   return new Date(timestamp).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 }
 
+/** "4:25 PM", "11:45 AM tomorrow" or "9:00 AM on Dec 26". */
+export function formatTimeFrom(timestamp: number, now: number): string {
+  const day = toDateKey(timestamp);
+  const ahead = daysBetween(toDateKey(now), day);
+  if (ahead === 0) return formatTime(timestamp);
+  return `${formatTime(timestamp)} ${ahead === 1 ? "tomorrow" : `on ${formatDay(day)}`}`;
+}
+
 /** 95 -> "1h 35m". */
 export function formatMinutes(minutes: number): string {
   const total = Math.max(0, Math.round(minutes));

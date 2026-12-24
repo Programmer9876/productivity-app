@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "@/utils/settings";
 import {
-  extend, formatClock, idle, isFinished, next, parseTimer, pause, remainingMs, resume, sessionSoFar, start,
+  advance, extend, formatClock, idle, isFinished, next, parseTimer, pause, remainingMs, resume, serializeTimer,
+  sessionSoFar, start, type Timer,
 } from "@/utils/timer";
 
 const MIN = 60_000;
@@ -53,10 +54,33 @@ describe("timer", () => {
     expect(timer.rounds).toBe(1);
   });
 
-  it("restores a saved timer and rejects anything else", () => {
-    expect(parseTimer(JSON.stringify(running))).toEqual(running);
+  it("leads from a round straight into its break, counted from when the round ended", () => {
+    const round = running as Extract<Timer, { status: "running" }>;
+    const rest = advance(round, DEFAULT_SETTINGS, T0 + 26 * MIN, "break");
+    expect(rest).toMatchObject({ phase: "shortBreak", status: "running", endsAt: T0 + 30 * MIN, taskId: "task" });
+    expect(advance(round, DEFAULT_SETTINGS, T0 + 31 * MIN, "break")).toMatchObject({
+      phase: "focus", status: "idle", rounds: 1, taskId: "task",
+    });
+  });
+
+  it("counts a round resumed on a later day towards that day", () => {
+    const day = 24 * 60 * MIN;
+    const resumed = resume(pause(running, T0 + 10 * MIN), T0 + 3 * day);
+    expect(sessionSoFar(resumed, T0 + 3 * day + 15 * MIN)).toMatchObject({
+      id: "session", startedAt: T0 + 3 * day - 10 * MIN, seconds: 25 * 60,
+    });
+  });
+
+  it("forgets idle rounds after a few hours, but not a round in progress", () => {
+    const second = idle(DEFAULT_SETTINGS, { rounds: 1 });
+    expect(parseTimer(serializeTimer(second, T0), T0 + 60 * MIN)?.rounds).toBe(1);
+    expect(parseTimer(serializeTimer(second, T0), T0 + 600 * MIN)).toBeUndefined();
+    expect(parseTimer(serializeTimer(running, T0), T0 + 600 * MIN)).toMatchObject(running);
+  });
+
+  it("rejects anything that is not a saved timer", () => {
     for (const bad of [null, "", "{", "null", "[]", '{"phase":"focus"}', JSON.stringify({ ...running, endsAt: null })]) {
-      expect(parseTimer(bad)).toBeUndefined();
+      expect(parseTimer(bad, T0)).toBeUndefined();
     }
   });
 

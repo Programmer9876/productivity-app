@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, daysBetween, formatMinutes, fromDateKey, msUntilTomorrow, recentDays, toDateKey } from "@/utils/date";
+import { addDays, daysBetween, formatMinutes, formatTimeFrom, fromDateKey, msUntilTomorrow, recentDays, toDateKey } from "@/utils/date";
 
 describe("date keys", () => {
   it("uses the local day, not the UTC one", () => {
@@ -28,6 +28,12 @@ describe("date keys", () => {
     expect(msUntilTomorrow(new Date(2025, 4, 18, 23, 59).getTime())).toBe(60_000);
     expect(msUntilTomorrow(new Date(2025, 10, 2).getTime())).toBe(25 * 3_600_000);
   });
+});
+
+it("says which day a time is on when it isn't today", () => {
+  const now = new Date(2025, 4, 20, 15).getTime();
+  const at = (day: number, hour: number) => formatTimeFrom(new Date(2025, 4, day, hour).getTime(), now);
+  expect([at(20, 16), at(21, 1), at(22, 9)]).toEqual(["4:00 PM", "1:00 AM tomorrow", "9:00 AM on May 22"]);
 });
 
 it("formats minutes", () => {

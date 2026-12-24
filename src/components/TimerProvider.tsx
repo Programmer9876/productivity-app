@@ -9,7 +9,7 @@ import type { Timer } from "@/utils/timer";
 
 function load(key: string): Timer | undefined {
   try {
-    return timers.parseTimer(localStorage.getItem(key));
+    return timers.parseTimer(localStorage.getItem(key), Date.now());
   } catch {
     return undefined; // Storage can be blocked, e.g. in private windows.
   }
@@ -17,15 +17,22 @@ function load(key: string): Timer | undefined {
 
 function store(key: string, timer: Timer): void {
   try {
-    localStorage.setItem(key, JSON.stringify(timer));
+    localStorage.setItem(key, timers.serializeTimer(timer, Date.now()));
   } catch {
     // The timer still works; it just won't survive a reload.
   }
 }
 
+function endMessage(ended: Timer, following: Timer): string {
+  if (ended.phase !== "focus") return "Break's over. Ready for the next round?";
+  if (following.phase === "focus") return "Your focus round finished and was saved.";
+  const minutes = Math.round(following.durationMs / 60_000);
+  return `Focus round done. Your ${minutes}-minute break has started.`;
+}
+
 /** Runs the focus timer, saves finished focus time, and keeps tabs in step. */
 export default function TimerProvider({ children }: { children: ReactNode }) {
-  const { uid, settings } = useUserData();
+  const { uid, settings, tasks } = useUserData();
   const { notify, attempt } = useToast();
   const storageKey = `commitlite:timer:${uid}`;
 
@@ -51,29 +58,72 @@ export default function TimerProvider({ children }: { children: ReactNode }) {
     [uid, attempt],
   );
 
+  const announce = useCallback(
+    (ended: Timer, following: Timer) => {
+      if (settings.sound) playChime();
+      notify(endMessage(ended, following));
+    },
+    [settings.sound, notify],
+  );
+
+  /** Back to an idle focus round, keeping the time spent up to `at`. */
+  const end = useCallback(
+    (taskId?: string, at = Date.now()) => {
+      record(at);
+      const { phase, rounds } = latest.current;
+      change(timers.idle(settings, { rounds: phase === "longBreak" ? 0 : rounds, taskId }));
+    },
+    [settings, change, record],
+  );
+
+  const release = useCallback(
+    (taskId: string, at?: number) => {
+      const current = latest.current;
+      if (current.taskId !== taskId) return;
+      if (current.phase === "focus") end(undefined, at);
+      else change({ ...current, taskId: undefined });
+    },
+    [end, change],
+  );
+
+  // The task can also be finished or deleted in another tab or on another device.
+  // This runs before the next effect so that a round is not credited past that.
+  useEffect(() => {
+    if (!timer.taskId) return;
+    const task = tasks.find(({ id }) => id === timer.taskId);
+    if (!task || task.completedAt) release(timer.taskId, task?.completedAt);
+  }, [tasks, timer.taskId, release]);
+
   // Finish a phase when its time is up, including one that ran out while the
   // page was closed or the laptop asleep.
   useEffect(() => {
     if (timer.status !== "running") return;
 
     const finishIfDue = () => {
+      const now = Date.now();
       const current = latest.current;
-      if (current.status !== "running" || !timers.isFinished(current, Date.now())) return;
+      if (!timers.isFinished(current, now)) return;
       record(current.endsAt);
-      const next = timers.next(current, settings);
-      change(next);
-      if (settings.sound) playChime();
-      notify(
-        current.phase === "focus"
-          ? `Focus round done. Take ${Math.round(next.durationMs / 60_000)} minutes.`
-          : "Break's over. Ready for the next round?",
-      );
+      const following = timers.advance(current, settings, now, newId(uid));
+      change(following);
+      announce(current, following);
     };
 
     finishIfDue();
     const interval = setInterval(finishIfDue, 500);
     return () => clearInterval(interval);
-  }, [timer, settings, change, record, notify]);
+  }, [timer, settings, uid, change, record, announce]);
+
+  // After a reload the browser blocks sound again until the page is used.
+  useEffect(() => {
+    if (timer.status !== "running" || !settings.sound) return;
+    window.addEventListener("click", unlockChime);
+    window.addEventListener("keydown", unlockChime);
+    return () => {
+      window.removeEventListener("click", unlockChime);
+      window.removeEventListener("keydown", unlockChime);
+    };
+  }, [timer.status, settings.sound]);
 
   // An idle timer follows the lengths chosen in settings.
   useEffect(() => {
@@ -86,28 +136,32 @@ export default function TimerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const syncFromOtherTab = (event: StorageEvent) => {
       if (event.key !== storageKey) return;
-      const next = timers.parseTimer(event.newValue);
+      const now = Date.now();
+      const next = timers.parseTimer(event.newValue, now);
       if (!next) return;
+      const previous = latest.current;
       latest.current = next;
       setTimer(next);
+      // The other tab got there first, but may not be the one allowed to make a sound.
+      if (timers.isFinished(previous, now)) announce(previous, next);
     };
     window.addEventListener("storage", syncFromOtherTab);
     return () => window.removeEventListener("storage", syncFromOtherTab);
-  }, [storageKey]);
+  }, [storageKey, announce]);
 
-  const controls = useMemo<TimerControls>(() => {
-    const end = (taskId?: string) => {
-      record(Date.now());
-      const { phase, rounds } = latest.current;
-      change(timers.idle(settings, { rounds: phase === "longBreak" ? 0 : rounds, taskId }));
-    };
-
-    return {
+  const controls = useMemo<TimerControls>(
+    () => ({
       timer,
       focusOn: (taskId) => {
         unlockChime();
+        const now = Date.now();
+        const current = latest.current;
+        if (current.phase === "focus" && current.status !== "idle" && !current.taskId) {
+          change(timers.resume({ ...current, taskId }, now));
+          return;
+        }
         end(taskId);
-        change(timers.start(latest.current, Date.now(), newId(uid)));
+        change(timers.start(latest.current, now, newId(uid)));
       },
       toggle: () => {
         unlockChime();
@@ -119,14 +173,10 @@ export default function TimerProvider({ children }: { children: ReactNode }) {
       },
       stop: () => end(latest.current.taskId),
       addMinutes: (minutes) => change(timers.extend(latest.current, minutes)),
-      release: (taskId) => {
-        const current = latest.current;
-        if (current.taskId !== taskId) return;
-        if (current.phase === "focus") end();
-        else change({ ...current, taskId: undefined });
-      },
-    };
-  }, [timer, settings, uid, change, record]);
+      release,
+    }),
+    [timer, uid, change, end, release],
+  );
 
   return <TimerContext.Provider value={controls}>{children}</TimerContext.Provider>;
 }

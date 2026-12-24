@@ -1,4 +1,5 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import { CalendarClock, Check, Pause, Pencil, Play, Sun, Trash2 } from "lucide-react";
 import {
   completeTask,
@@ -9,22 +10,30 @@ import {
   updateTask,
 } from "@/data/actions";
 import { useUserData } from "@/data/context";
-import { useTimer } from "@/hooks/timer";
+import { useTimeLeft, useTimer } from "@/hooks/timer";
 import { useToast } from "@/hooks/toast";
+import { isKeyboardClick, isRepeatClick } from "@/utils/clicks";
 import { formatMinutes } from "@/utils/date";
-import { actualMinutes, MAX_ESTIMATE_MIN } from "@/utils/estimate";
+import { actualMinutes, MAX_ESTIMATE_MIN, parseTaskInput } from "@/utils/estimate";
+import { shorten } from "@/utils/text";
+import { formatClock } from "@/utils/timer";
 import type { Task } from "@/types";
 
 const SAVE_FAILED = "Couldn't save that change. Try again.";
 
+/** Takes the same shorthand as the add field, so a tag or time can be typed here too. */
 function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
   const { uid } = useUserData();
   const { attempt } = useToast();
-  const [title, setTitle] = useState(task.title);
+  const original = task.tag ? `${task.title} #${task.tag}` : task.title;
+  const [text, setText] = useState(original);
   const [estimate, setEstimate] = useState(String(task.estimateMin));
 
-  const minutes = Math.min(MAX_ESTIMATE_MIN, Math.round(Number(estimate)));
-  const valid = title.trim() !== "" && minutes >= 1;
+  // Left alone when untouched, or a title like "Run 5m" would lose its "5m".
+  const { title, tag, estimateMin: typed } = text === original ? task : parseTaskInput(text);
+  const fromField = Math.min(MAX_ESTIMATE_MIN, Math.round(Number(estimate)));
+  const minutes = text === original ? fromField : (typed ?? fromField);
+  const valid = title !== "" && minutes >= 1;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -32,7 +41,8 @@ function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
     const changed = minutes !== task.estimateMin;
     attempt(
       updateTask(uid, task.id, {
-        title: title.trim(),
+        title,
+        tag: tag ?? null,
         ...(changed ? { estimateMin: minutes, estimateSource: "user" as const } : {}),
       }),
       SAVE_FAILED,
@@ -48,11 +58,11 @@ function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
     >
       <input
         autoFocus
-        aria-label="Task title"
+        aria-label="Task"
         className="min-w-0 flex-1 basis-48"
-        maxLength={200}
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
+        maxLength={250}
+        value={text}
+        onChange={(event) => setText(event.target.value)}
       />
       <input
         type="number"
@@ -77,14 +87,17 @@ function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
 function ActualTime({ task }: { task: Task }) {
   const { uid, tracked } = useUserData();
   const { attempt } = useToast();
-  const actual = actualMinutes(task, tracked);
-  const saved = actual === undefined ? "" : String(Math.round(actual));
+  const inField = (minutes?: number) => (minutes === undefined ? "" : String(Math.round(minutes)));
+  const saved = inField(actualMinutes(task, tracked));
   const [value, setValue] = useState(saved);
 
   const save = () => {
     if (value === saved) return;
     const minutes = Math.min(MAX_ESTIMATE_MIN, Math.round(Number(value)));
-    attempt(updateTask(uid, task.id, { actualMin: minutes >= 1 ? minutes : null }), SAVE_FAILED);
+    const actualMin = minutes >= 1 ? minutes : undefined;
+    // Show what is kept: without a time of its own, a task falls back to the timer's.
+    setValue(inField(actualMinutes({ ...task, actualMin }, tracked)));
+    attempt(updateTask(uid, task.id, { actualMin: actualMin ?? null }), SAVE_FAILED);
   };
 
   return (
@@ -107,16 +120,25 @@ function ActualTime({ task }: { task: Task }) {
   );
 }
 
+function RoundTimeLeft() {
+  return <>{formatClock(useTimeLeft())} left in this round</>;
+}
+
 export default function TaskRow({ task }: { task: Task }) {
   const { uid, tracked } = useUserData();
   const { timer, focusOn, toggle, release } = useTimer();
   const { notify, attempt } = useToast();
   const [editing, setEditing] = useState(false);
+  const editButton = useRef<HTMLButtonElement>(null);
 
   if (editing) {
+    const close = () => {
+      flushSync(() => setEditing(false));
+      editButton.current?.focus();
+    };
     return (
       <li>
-        <EditTask task={task} onClose={() => setEditing(false)} />
+        <EditTask task={task} onClose={close} />
       </li>
     );
   }
@@ -127,16 +149,37 @@ export default function TaskRow({ task }: { task: Task }) {
 
   const focusLabel = !active ? "Focus on" : timer.status === "running" ? "Pause" : "Resume";
 
-  const handleToggleDone = () => {
-    if (done) return attempt(reopenTask(uid, task), SAVE_FAILED);
+  const name = shorten(task.title);
+  const otherBucket = task.bucket === "today" ? "later" : "today";
+
+  const handleToggleDone = (event: MouseEvent) => {
+    if (isRepeatClick(event)) return;
+    if (done) {
+      attempt(reopenTask(uid, task), SAVE_FAILED);
+      notify(`Reopened: ${name}`);
+      return;
+    }
     release(task.id);
     attempt(completeTask(uid, task), SAVE_FAILED);
+    notify(`Done: ${name}`, { undo: () => reopenTask(uid, task) });
   };
 
-  const handleDelete = () => {
+  const handleMove = (event: MouseEvent) => {
+    if (isRepeatClick(event)) return;
+    attempt(moveTasks(uid, [task], otherBucket), SAVE_FAILED);
+    notify(`Moved to ${otherBucket === "later" ? "Later" : "today"}: ${name}`, {
+      undo: () => moveTasks(uid, [task], task.bucket),
+    });
+  };
+
+  const handleDelete = (event: MouseEvent) => {
+    if (isRepeatClick(event)) return;
     release(task.id);
     attempt(deleteTask(uid, task.id), "Couldn't delete that task. Try again.");
-    notify("Task deleted.", () => restoreTask(uid, task));
+    notify(`Deleted: ${name}`, {
+      undo: () => restoreTask(uid, task),
+      focusUndo: isKeyboardClick(event),
+    });
   };
 
   return (
@@ -169,12 +212,18 @@ export default function TaskRow({ task }: { task: Task }) {
           {formatMinutes(task.estimateMin)}
           {done && " estimated"}
           {task.tag && ` · #${task.tag}`}
+          {active && (
+            <strong className="font-medium tabular-nums text-accent">
+              {" · "}
+              <RoundTimeLeft />
+            </strong>
+          )}
         </p>
       </div>
 
       <div className="ml-auto flex items-center">
         {done ? (
-          <ActualTime key={tracked.get(task.id)} task={task} />
+          <ActualTime key={actualMinutes(task, tracked)} task={task} />
         ) : (
           <>
             <button
@@ -191,6 +240,7 @@ export default function TaskRow({ task }: { task: Task }) {
               )}
             </button>
             <button
+              ref={editButton}
               type="button"
               onClick={() => setEditing(true)}
               className="btn-icon"
@@ -201,17 +251,12 @@ export default function TaskRow({ task }: { task: Task }) {
             </button>
             <button
               type="button"
-              onClick={() =>
-                attempt(
-                  moveTasks(uid, [task], task.bucket === "today" ? "later" : "today"),
-                  SAVE_FAILED,
-                )
-              }
+              onClick={handleMove}
               className="btn-icon"
-              aria-label={`Move ${task.title} to ${task.bucket === "today" ? "later" : "today"}`}
-              title={task.bucket === "today" ? "Do it later" : "Do it today"}
+              aria-label={`Move ${task.title} to ${otherBucket}`}
+              title={`Do it ${otherBucket}`}
             >
-              {task.bucket === "today" ? (
+              {otherBucket === "later" ? (
                 <CalendarClock size={16} aria-hidden />
               ) : (
                 <Sun size={16} aria-hidden />
@@ -223,7 +268,7 @@ export default function TaskRow({ task }: { task: Task }) {
           type="button"
           onClick={handleDelete}
           className="btn-icon"
-          aria-label={`Delete ${task.title}`}
+          aria-label={`Delete task: ${task.title}`}
           title="Delete"
         >
           <Trash2 size={16} aria-hidden />

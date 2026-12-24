@@ -27,6 +27,7 @@ describe("dayEndsAt", () => {
     expect(dayEndsAt("22:00", at(9))).toBe(at(22));
     expect(dayEndsAt("01:30", at(20))).toBe(new Date(2025, 4, 21, 1, 30).getTime());
     expect(dayEndsAt("01:30", at(0, 45))).toBe(at(1, 30));
+    expect(dayEndsAt("05:30", at(20))).toBe(new Date(2025, 4, 21, 5, 30).getTime());
   });
 });
 
@@ -47,7 +48,14 @@ describe("planDay", () => {
     expect(planDay(tasks, none, { factor: 1.5, count: 5 }, DEFAULT_SETTINGS, at(9)).workMin).toBe(150);
   });
 
-  it("says what to move when the day is too full, last tasks first", () => {
+  it("counts a two-minute task as two minutes", () => {
+    expect(planDay([task("a", 2)], none, undefined, DEFAULT_SETTINGS, at(9)).workMin).toBe(2);
+  });
+
+  it("moves only what doesn't fit, keeping earlier tasks first", () => {
+    const big = [task("a", 25), task("b", 600), task("c", 10)];
+    expect(planDay(big, none, undefined, DEFAULT_SETTINGS, at(15)).defer.map(({ id }) => id)).toEqual(["b"]);
+
     const tasks = [task("a", 25), task("b", 25), task("c", 120)];
     const plan = planDay(tasks, none, undefined, DEFAULT_SETTINGS, at(21));
     expect(plan.overMin).toBeGreaterThan(0);
@@ -62,6 +70,6 @@ describe("planDay", () => {
 it("repairs stored settings", () => {
   expect(normalizeSettings()).toEqual(DEFAULT_SETTINGS);
   expect(
-    normalizeSettings({ focusMin: 9999, dailyGoal: Number.NaN, dayEnd: "25:00", sound: false }),
-  ).toEqual({ ...DEFAULT_SETTINGS, focusMin: 180, sound: false });
+    normalizeSettings({ focusMin: 9999, shortBreakMin: 0, dailyGoal: Number.NaN, dayEnd: "25:00", sound: false }),
+  ).toEqual({ ...DEFAULT_SETTINGS, focusMin: 180, shortBreakMin: 1, sound: false });
 });

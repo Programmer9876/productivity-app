@@ -17,14 +17,18 @@ interface Base {
   taskId?: string;
 }
 
+type Running = Base & { status: "running"; sessionId: string; startedAt: number; endsAt: number };
+
 export type Timer =
   | (Base & { status: "idle" })
   | (Base & { status: "paused"; sessionId: string; startedAt: number; remainingMs: number })
-  | (Base & { status: "running"; sessionId: string; startedAt: number; endsAt: number });
+  | Running;
 
 /** Shorter stretches are treated as a false start and not recorded. */
 const MIN_SESSION_SECONDS = 60;
 const MINUTE = 60_000;
+/** After this long, an idle timer starts again from round one. */
+const NEW_SITTING_MS = 4 * 60 * MINUTE;
 
 export function phaseLength(phase: Phase, settings: Settings): number {
   const minutes = {
@@ -71,10 +75,16 @@ export function pause(timer: Timer, now: number): Timer {
   return { ...rest, status: "paused", remainingMs: Math.max(0, endsAt - now) };
 }
 
+/** Moves the start past the pause, so a round resumed on a later day counts then. */
 export function resume(timer: Timer, now: number): Timer {
   if (timer.status !== "paused") return timer;
   const { remainingMs: left, ...rest } = timer;
-  return { ...rest, status: "running", endsAt: now + left };
+  return {
+    ...rest,
+    status: "running",
+    startedAt: now - (timer.durationMs - left),
+    endsAt: now + left,
+  };
 }
 
 /** Adds time to a phase in progress. */
@@ -87,7 +97,7 @@ export function extend(timer: Timer, minutes: number): Timer {
     : { ...timer, durationMs, remainingMs: timer.remainingMs + extra };
 }
 
-export function isFinished(timer: Timer, now: number): boolean {
+export function isFinished(timer: Timer, now: number): timer is Running {
   return timer.status === "running" && now >= timer.endsAt;
 }
 
@@ -116,20 +126,37 @@ export function next(timer: Timer, settings: Settings): Timer {
   return idle(settings, { phase, rounds, taskId });
 }
 
+/**
+ * What follows a phase that ran out. A focus round leads straight into its
+ * break, counted from when the round ended; if that is over too, into a new round.
+ */
+export function advance(timer: Running, settings: Settings, now: number, breakId: string): Timer {
+  const following = next(timer, settings);
+  if (timer.phase !== "focus") return following;
+  const rest = start(following, timer.endsAt, breakId);
+  return isFinished(rest, now) ? next(rest, settings) : rest;
+}
+
 /** 83000 -> "1:23". Rounded up, so it reads 0:00 only when time is up. */
 export function formatClock(ms: number): string {
   const seconds = Math.ceil(ms / 1000);
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 }
 
-/** Restores a saved timer, or undefined if it is not one. */
-export function parseTimer(json: string | null): Timer | undefined {
+export function serializeTimer(timer: Timer, now: number): string {
+  return JSON.stringify({ ...timer, savedAt: now });
+}
+
+/** Restores a saved timer, or undefined if there is none worth going back to. */
+export function parseTimer(json: string | null, now: number): Timer | undefined {
   try {
-    const value = JSON.parse(json ?? "null") as Timer | null;
+    const value = JSON.parse(json ?? "null") as (Timer & { savedAt?: number }) | null;
     const isNumber = (field: unknown) => typeof field === "number" && Number.isFinite(field);
     if (!value || !["focus", "shortBreak", "longBreak"].includes(value.phase)) return undefined;
     if (!isNumber(value.durationMs) || !isNumber(value.rounds)) return undefined;
-    if (value.status === "idle") return value;
+    if (value.status === "idle") {
+      return now - (value.savedAt ?? now) < NEW_SITTING_MS ? value : undefined;
+    }
     if (typeof value.sessionId !== "string" || !isNumber(value.startedAt)) return undefined;
     if (value.status === "running") return isNumber(value.endsAt) ? value : undefined;
     if (value.status === "paused") return isNumber(value.remainingMs) ? value : undefined;

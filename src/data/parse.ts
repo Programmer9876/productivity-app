@@ -4,9 +4,13 @@ import type { Session, StoredUser, Task } from "@/types";
 const positive = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0;
 
-/** Tasks in the order they were added. */
+/**
+ * Tasks in the order they were added. One without a title was deleted on
+ * another device while this one was changing it, so it stays deleted.
+ */
 export function parseTasks(stored: StoredUser["tasks"] = {}): Task[] {
   return Object.entries(stored)
+    .filter(([, task]) => task.title)
     .map(([id, task]): Task => ({
       id,
       title: task.title ?? "",

@@ -54,7 +54,10 @@ export function addTask(uid: string, { tag, ...task }: NewTask): Promise<void> {
 }
 
 type TaskChanges = Partial<
-  Pick<Task, "title" | "estimateMin" | "estimateSource" | "bucket"> & { actualMin: number | null }
+  Pick<Task, "title" | "estimateMin" | "estimateSource"> & {
+    tag: string | null;
+    actualMin: number | null;
+  }
 >;
 
 export function updateTask(uid: string, id: string, changes: TaskChanges): Promise<void> {
@@ -103,6 +106,10 @@ export function saveSession(uid: string, { id, ...session }: Session): Promise<v
 
 export function saveSettings(uid: string, settings: Settings): Promise<void> {
   return set(userRef(uid, "settings"), settings);
+}
+
+export function markActive(uid: string, utcDay: string): Promise<void> {
+  return set(userRef(uid, "lastActiveDate"), utcDay);
 }
 
 export function startDay(uid: string, today: string): Promise<void> {

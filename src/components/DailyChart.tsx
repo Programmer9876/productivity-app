@@ -5,7 +5,7 @@ import type { DayStat } from "@/utils/stats";
 const TICK = { fill: "rgb(var(--muted))", fontSize: 12 };
 const SURFACE = "rgb(var(--surface))";
 
-/** Loaded on demand: the chart library is bigger than the rest of the app. */
+/** Loaded on demand, because the chart library is large. */
 export default function DailyChart({ stats }: { stats: DayStat[] }) {
   return (
     <ResponsiveContainer width="100%" height="100%">

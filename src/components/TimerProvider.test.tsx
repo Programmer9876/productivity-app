@@ -53,12 +53,15 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it("saves a finished round once and moves on to a break", () => {
+it("saves a finished round once and starts the break", () => {
   renderTimer();
   click("focus on essay");
   pass(25 * MINUTE + 1000);
   expect(saveSession).toHaveBeenCalledExactlyOnceWith("me", expect.objectContaining({ taskId: "t1", seconds: 1500 }));
   expect(screen.getByRole("heading")).toHaveTextContent("Short break");
+  pass(5 * MINUTE);
+  expect(screen.getByText(/Break's over/)).toBeInTheDocument();
+  expect(saveSession).toHaveBeenCalledTimes(1);
 });
 
 it("finishes a round that ran out while the page was closed", () => {

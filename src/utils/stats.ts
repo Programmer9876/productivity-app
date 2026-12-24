@@ -65,7 +65,7 @@ export interface Averages {
   bestWeekday?: string;
 }
 
-const MIN_DAYS_FOR_WEEKDAY = 14;
+export const MIN_DAYS_FOR_WEEKDAY = 14;
 
 export function averages(logs: LogEntry[], today: string, windowDays = 30): Averages {
   const past = logs.filter((log) => log.day <= today);

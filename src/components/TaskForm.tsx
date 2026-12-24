@@ -1,15 +1,16 @@
-import { useState, type FormEvent } from "react";
+import { useRef, useState, type FormEvent } from "react";
 import { addTask } from "@/data/actions";
 import { useUserData } from "@/data/context";
 import { useToast } from "@/hooks/toast";
 import { formatMinutes } from "@/utils/date";
+import { plural } from "@/utils/text";
 import { MAX_ESTIMATE_MIN, parseTaskInput, suggestEstimate, type Suggestion } from "@/utils/estimate";
 
 const QUICK_PICKS = [15, 30, 45, 60, 90];
 
 function explain({ basis, count }: Suggestion, tag?: string): string {
-  if (basis === "guess") return "a starting guess; it learns from tasks you finish";
-  const tasks = count === 1 ? "1 task" : `${count} tasks`;
+  if (basis === "guess") return "a starting guess; it learns from how long tasks take you";
+  const tasks = plural(count, "task");
   return basis === "tag" ? `based on ${tasks} tagged #${tag}` : `based on ${tasks} like this`;
 }
 
@@ -18,6 +19,7 @@ export default function TaskForm() {
   const { attempt } = useToast();
   const [input, setInput] = useState("");
   const [picked, setPicked] = useState<number>();
+  const field = useRef<HTMLInputElement>(null);
 
   const { title, tag, estimateMin: typed } = parseTaskInput(input);
   const suggestion = title ? suggestEstimate(title, tag, tasks, tracked) : undefined;
@@ -39,12 +41,14 @@ export default function TaskForm() {
     );
     setInput("");
     setPicked(undefined);
+    field.current?.focus();
   };
 
   return (
     <form onSubmit={handleSubmit}>
       <div className="flex gap-2">
         <input
+          ref={field}
           aria-label="New task"
           placeholder="Write essay 45m #school"
           className="min-w-0 flex-1"

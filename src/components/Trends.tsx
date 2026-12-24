@@ -1,8 +1,10 @@
 import { lazy, Suspense, useMemo, useState } from "react";
+import ErrorBoundary from "@/components/ErrorBoundary";
 import Heatmap from "@/components/Heatmap";
 import { useUserData } from "@/data/context";
 import { formatDay, formatMinutes } from "@/utils/date";
-import { averages, dailyStats, focusMinutes } from "@/utils/stats";
+import { plural } from "@/utils/text";
+import { averages, dailyStats, focusMinutes, MIN_DAYS_FOR_WEEKDAY } from "@/utils/stats";
 
 const DailyChart = lazy(() => import("@/components/DailyChart"));
 
@@ -49,8 +51,8 @@ export default function Trends() {
         <Stat label="Entries per day" value={average.entriesPerDay.toFixed(1)} note={lastDays} />
         <Stat
           label="Clean days"
-          value={`${average.cleanDays} of ${average.activeDays}`}
-          note="logged days without a cheat"
+          value={average.activeDays > 0 ? `${average.cleanDays} of ${average.activeDays}` : "–"}
+          note={average.activeDays > 0 ? "logged days without a cheat" : `nothing logged in the ${lastDays}`}
         />
         <Stat label="Focus time" value={formatMinutes(focusMinutes(sessions, 7, today))} note="last 7 days" />
         <Stat
@@ -58,14 +60,20 @@ export default function Trends() {
           value={calibration ? `${calibration.factor.toFixed(1)}×` : "–"}
           note={
             calibration
-              ? `actual vs estimated, ${calibration.count} tasks`
-              : "finish 3 tasks you estimated"
+              ? `actual vs estimated, ${plural(calibration.count, "task")}`
+              : "time 3 tasks you estimated, or fill in how long they took"
           }
         />
         <Stat
           label="Best day"
           value={average.bestWeekday ?? "–"}
-          note={average.bestWeekday ? "most entries on average" : "needs 2 weeks of history"}
+          note={
+            average.bestWeekday
+              ? "most entries on average"
+              : average.days < MIN_DAYS_FOR_WEEKDAY
+                ? "needs 2 weeks of history"
+                : `no entries in the ${lastDays}`
+          }
         />
       </dl>
 
@@ -96,9 +104,13 @@ export default function Trends() {
             </div>
           </div>
           <div className="mt-3 h-52" aria-hidden="true">
-            <Suspense fallback={<p className="text-sm text-muted">Loading chart…</p>}>
-              <DailyChart stats={stats} />
-            </Suspense>
+            <ErrorBoundary
+              fallback={<p className="text-sm text-muted">The chart couldn't load. The table has the same numbers.</p>}
+            >
+              <Suspense fallback={<p className="text-sm text-muted">Loading chart…</p>}>
+                <DailyChart stats={stats} />
+              </Suspense>
+            </ErrorBoundary>
           </div>
           <details className="mt-2 text-sm">
             <summary className="cursor-pointer py-1 text-muted">Show as a table</summary>

@@ -1,10 +1,12 @@
-import { useState, type FormEvent, type KeyboardEvent } from "react";
-import { Trash2 } from "lucide-react";
+import { useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { ChevronLeft, ChevronRight, Trash2 } from "lucide-react";
 import { addLog, deleteLog, restoreLog } from "@/data/actions";
 import { useUserData } from "@/data/context";
 import { useToast } from "@/hooks/toast";
-import { formatTime } from "@/utils/date";
+import { isKeyboardClick, isRepeatClick } from "@/utils/clicks";
+import { addDays, formatDay, formatTime } from "@/utils/date";
 import { logsOn } from "@/utils/logs";
+import { shorten } from "@/utils/text";
 import { CHEAT_TIER_LABELS, CHEAT_TIERS, type CheatTier, type LogEntry } from "@/types";
 
 function LogForm() {
@@ -12,6 +14,7 @@ function LogForm() {
   const { attempt } = useToast();
   const [text, setText] = useState("");
   const [pickingTier, setPickingTier] = useState(false);
+  const field = useRef<HTMLTextAreaElement>(null);
   const empty = text.trim() === "";
 
   const save = (tier?: CheatTier) => {
@@ -19,6 +22,7 @@ function LogForm() {
     attempt(addLog(uid, text.trim(), tier), "Couldn't save that entry. Try again.");
     setText("");
     setPickingTier(false);
+    field.current?.focus();
   };
 
   const handleSubmit = (event: FormEvent) => {
@@ -36,6 +40,7 @@ function LogForm() {
   return (
     <form onSubmit={handleSubmit}>
       <textarea
+        ref={field}
         aria-label="New entry"
         placeholder="What did you get done?"
         rows={2}
@@ -45,7 +50,7 @@ function LogForm() {
         onChange={(event) => setText(event.target.value)}
         onKeyDown={handleKeyDown}
       />
-      <div className="mt-2 flex flex-wrap gap-2">
+      <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="submit" disabled={empty} className="btn-primary">
           Add entry
         </button>
@@ -58,6 +63,7 @@ function LogForm() {
         >
           Log as a cheat
         </button>
+        <p className="ml-auto hidden text-sm text-muted sm:block">Shift+Enter for a new line</p>
       </div>
       {pickingTier && !empty && (
         <div className="mt-2 flex flex-wrap gap-2" role="group" aria-label="How bad was it?">
@@ -76,9 +82,13 @@ function LogRow({ log }: { log: LogEntry }) {
   const { uid } = useUserData();
   const { notify, attempt } = useToast();
 
-  const handleDelete = () => {
+  const handleDelete = (event: MouseEvent) => {
+    if (isRepeatClick(event)) return;
     attempt(deleteLog(uid, log), "Couldn't delete that entry. Try again.");
-    notify("Entry deleted.", () => restoreLog(uid, log));
+    notify(`Deleted from the log: ${shorten(log.text)}`, {
+      undo: () => restoreLog(uid, log),
+      focusUndo: isKeyboardClick(event),
+    });
   };
 
   return (
@@ -100,7 +110,7 @@ function LogRow({ log }: { log: LogEntry }) {
           type="button"
           onClick={handleDelete}
           className="btn-icon"
-          aria-label={`Delete ${log.text}`}
+          aria-label={`Delete entry: ${shorten(log.text, 80)}`}
           title="Delete"
         >
           <Trash2 size={16} aria-hidden />
@@ -112,23 +122,59 @@ function LogRow({ log }: { log: LogEntry }) {
 
 export default function LogPanel() {
   const { logs, today } = useUserData();
-  const todays = logsOn(logs, today);
+  // A past day being looked at; undefined follows today, also past midnight.
+  const [pastDay, setPastDay] = useState<string>();
+  const day = pastDay ?? today;
+  const shown = logsOn(logs, day);
+
+  // Steps between days that have logs. Logs are newest first.
+  const earlier = logs.find((log) => log.day < day)?.day;
+  const later = logs.filter((log) => log.day > day && log.day < today).at(-1)?.day;
+
+  const heading =
+    day === today ? "Today's log" : day === addDays(today, -1) ? "Yesterday's log" : `Log for ${formatDay(day)}`;
 
   return (
-    <section className="card" aria-labelledby="log-heading">
-      <h2 id="log-heading" className="mb-3 text-lg font-semibold">
-        Today's log
-      </h2>
-      <LogForm />
-      {todays.length > 0 ? (
+    <section className="card" aria-labelledby="log-heading" tabIndex={-1}>
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h2 id="log-heading" className="text-lg font-semibold" aria-live="polite">
+          {heading}
+        </h2>
+        <div className="-my-1 flex">
+          <button
+            type="button"
+            onClick={() => setPastDay(earlier)}
+            disabled={!earlier}
+            className="btn-icon"
+            aria-label="Earlier day"
+            title="Earlier day"
+          >
+            <ChevronLeft size={18} aria-hidden />
+          </button>
+          <button
+            type="button"
+            onClick={() => setPastDay(later)}
+            disabled={day === today}
+            className="btn-icon"
+            aria-label="Later day"
+            title="Later day"
+          >
+            <ChevronRight size={18} aria-hidden />
+          </button>
+        </div>
+      </div>
+      {day === today && <LogForm />}
+      {shown.length > 0 ? (
         <ul className="mt-3 divide-y divide-line">
-          {todays.map((log) => (
+          {shown.map((log) => (
             <LogRow key={`${log.source}/${log.key}`} log={log} />
           ))}
         </ul>
       ) : (
         <p className="mt-4 text-sm text-muted">
-          Nothing logged yet today. Finished tasks show up here too.
+          {day === today
+            ? "Nothing logged yet today. Finished tasks show up here too."
+            : "Nothing logged on this day."}
         </p>
       )}
     </section>

@@ -50,6 +50,8 @@ export interface StoredUser {
   sessions?: Record<string, StoredSession>;
   settings?: Partial<Settings>;
   lastSignIn?: string;
+  /** Only read by older versions; see `useOldVersionGuard`. */
+  lastActiveDate?: string;
 }
 
 export interface LogEntry {

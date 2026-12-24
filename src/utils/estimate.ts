@@ -4,7 +4,7 @@ import type { Session, Task } from "@/types";
  * Time estimates learned from the user's own finished tasks.
  *
  * A new task is estimated from finished tasks with similar titles, then from
- * its tag, and only before there is any history from a table of starting guesses.
+ * its tag, and from a table of starting guesses when neither has a match.
  */
 
 export interface Suggestion {
@@ -15,10 +15,11 @@ export interface Suggestion {
 }
 
 const DEFAULT_GUESS_MIN = 30;
+/** Has to be beaten: "write essay" and "write email" score exactly this. */
 const MIN_SIMILARITY = 0.5;
 const MAX_MATCHES = 8;
 
-/** Starting guesses by word, used until there is history to learn from. */
+/** Starting guesses by word, for tasks unlike any finished one. */
 const STARTING_GUESSES: [minutes: number, words: string][] = [
   [10, "email reply call text message pay book order schedule water vitamins"],
   [20, "dishes tidy laundry plan walk stretch meditate journal"],
@@ -28,6 +29,9 @@ const STARTING_GUESSES: [minutes: number, words: string][] = [
   [90, "essay report code build project design presentation assignment implement"],
 ];
 
+/** As the first word these say what the task is: "email the report" is an email. */
+const QUICK_VERBS = "email reply call message pay schedule".split(" ");
+
 const STOP_WORDS = new Set(
   "a an and at by do for from in into of on or some the to up with my".split(" "),
 );
@@ -35,7 +39,9 @@ const STOP_WORDS = new Set(
 /** Crude on purpose: enough to match "writing essays" with "write essay". */
 function stem(word: string): string {
   const base = word.replace(/(?:ies)$/, "y").replace(/(?:ing|ed|es|s)$/, "");
-  return (base.length >= 3 ? base : word).replace(/e$/, "");
+  return (base.length >= 3 ? base : word)
+    .replace(/e$/, "")
+    .replace(/([^aeiou])\1$/, "$1"); // "running" -> "runn" -> "run"
 }
 
 export function titleWords(title: string): Set<string> {
@@ -56,9 +62,10 @@ function weightedMedian(values: { value: number; weight: number }[]): number {
   const sorted = [...values].sort((a, b) => a.value - b.value);
   const half = sorted.reduce((sum, item) => sum + item.weight, 0) / 2;
   let seen = 0;
-  for (const { value, weight } of sorted) {
+  for (const [index, { value, weight }] of sorted.entries()) {
     seen += weight;
-    if (seen >= half) return value;
+    if (seen > half) return value;
+    if (seen === half) return (value + sorted[index + 1].value) / 2;
   }
   return 0;
 }
@@ -115,9 +122,11 @@ export function suggestEstimate(
     .map(({ task, minutes }) => ({
       value: minutes,
       weight: similarity(words, titleWords(task.title)),
+      finishedAt: task.completedAt ?? 0,
     }))
-    .filter(({ weight }) => weight >= MIN_SIMILARITY)
-    .sort((a, b) => b.weight - a.weight)
+    .filter(({ weight }) => weight > MIN_SIMILARITY)
+    // Most alike first, then most recent, so habits that change are noticed.
+    .sort((a, b) => b.weight - a.weight || b.finishedAt - a.finishedAt)
     .slice(0, MAX_MATCHES);
   if (similar.length > 0) {
     return {
@@ -145,8 +154,12 @@ const GUESS_BY_WORD = new Map(
   ),
 );
 
-/** The longest guess wins: "email report" is mostly the report. */
+const QUICK_STEMS = new Set(QUICK_VERBS.map(stem));
+
+/** The longest guess wins: "draft report" is mostly the report. */
 function startingGuess(words: Set<string>): number {
+  const [first] = words;
+  if (QUICK_STEMS.has(first)) return GUESS_BY_WORD.get(first) ?? DEFAULT_GUESS_MIN;
   const guesses = [...words].flatMap((word) => GUESS_BY_WORD.get(word) ?? []);
   return guesses.length > 0 ? Math.max(...guesses) : DEFAULT_GUESS_MIN;
 }
@@ -184,14 +197,21 @@ export interface ParsedTask {
   tag?: string;
 }
 
-const TAG = /(?:^|\s)#([\p{L}\p{N}_-]+)/u;
+/** Starts with a letter, so that "Fix issue #123" keeps its number. */
+const TAG = /(?:^|\s)#(\p{L}[\p{L}\p{N}_-]*)/u;
+
 const HOURS = String.raw`(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)`;
 const MINUTES = String.raw`(\d+)\s*(?:m|mins?|minutes?)`;
-/** Only at the end, so "Run 5m intervals" keeps its title. */
-const DURATION = new RegExp(
-  String.raw`(?:^|\s)(?:~|for\s+)?(?:${HOURS}(?:\s*${MINUTES})?|${MINUTES})$`,
+/** "45m", "1.5 hours", "1h30", "1h 30m", "1 hour and 30 minutes". */
+const TIME = String.raw`(?:${HOURS}(?:\s*(?:,|and)?\s*${MINUTES}|(\d{2}))?|${MINUTES})`;
+/** Only at either end, so "Run 5m intervals" keeps its title. More tags may follow. */
+const TIME_AT_END = new RegExp(
+  String.raw`(?:^|\s)(?:(?:~|for|about)\s*)?[(\[]?${TIME}[)\]]?\.?(?=(?:\s+#\S+)*$)`,
   "i",
 );
+const TIME_AT_START = new RegExp(String.raw`^${TIME}(?:\s*[-–:,]\s*|\s+)(?=\S)`, "i");
+/** After these words a time is part of the task: "essay due in 48h", "3 x 10m". */
+const TIME_BELONGS_TO_TITLE = /(?:^|\s)(?:to|in|within|every|by|due|and|x)$/i;
 
 export const MAX_ESTIMATE_MIN = 24 * 60;
 
@@ -199,13 +219,20 @@ export const MAX_ESTIMATE_MIN = 24 * 60;
 export function parseTaskInput(input: string): ParsedTask {
   const tag = input.match(TAG)?.[1].toLowerCase();
   const text = input.replace(TAG, " ").replace(/\s+/g, " ").trim();
+  const untimed = { title: text, tag };
 
-  const match = text.match(DURATION);
-  const title = match ? text.slice(0, match.index).trim() : text;
+  const match = text.match(TIME_AT_END) ?? text.match(TIME_AT_START);
+  if (match?.index === undefined) return untimed;
+
+  const before = text.slice(0, match.index).trim();
+  if (TIME_BELONGS_TO_TITLE.test(before)) return untimed;
+  const after = text.slice(match.index + match[0].length).trim();
+  const title = `${before.replace(/\s*[-–,:~]$/, "")} ${after}`.trim();
   // "45m" on its own is a title, not a task without one.
-  if (!match || !title) return { title: text, tag };
+  if (!title) return untimed;
 
-  const minutes = Number(match[1] ?? 0) * 60 + Number(match[2] ?? match[3] ?? 0);
+  const [, hours = 0, withHours, bareMinutes, alone] = match;
+  const minutes = Number(hours) * 60 + Number(withHours ?? bareMinutes ?? alone ?? 0);
   const estimateMin = Math.min(MAX_ESTIMATE_MIN, Math.round(minutes));
-  return estimateMin > 0 ? { title, estimateMin, tag } : { title: text, tag };
+  return estimateMin > 0 ? { title, estimateMin, tag } : untimed;
 }

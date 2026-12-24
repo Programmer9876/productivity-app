@@ -1,6 +1,7 @@
 import { useUserData } from "@/data/context";
 import { formatDay, fromDateKey } from "@/utils/date";
 import { dailyStats, type DayStat } from "@/utils/stats";
+import { plural } from "@/utils/text";
 
 const WEEKS = 18;
 /** Fewest entries for each shade; the last covers everything above. */
@@ -15,9 +16,8 @@ const SHADES: [min: number, className: string][] = [
 const shade = (entries: number) => SHADES.find(([min]) => entries >= min)![1];
 
 function describe({ day, clean, cheats }: DayStat): string {
-  const entries = `${clean} ${clean === 1 ? "entry" : "entries"}`;
-  const slips = cheats > 0 ? `, ${cheats} ${cheats === 1 ? "cheat" : "cheats"}` : "";
-  return `${formatDay(day)}: ${entries}${slips}`;
+  const slips = cheats > 0 ? `, ${plural(cheats, "cheat")}` : "";
+  return `${formatDay(day)}: ${plural(clean, "entry", "entries")}${slips}`;
 }
 
 /** A commit-graph view of the last few months: one column per week. */
@@ -27,15 +27,16 @@ export default function Heatmap() {
   const count = (WEEKS - 1) * 7 + fromDateKey(today).getDay() + 1;
   const stats = dailyStats(logs, count, today);
   const active = stats.filter((stat) => stat.clean > 0).length;
+  const slipped = stats.filter((stat) => stat.cheats > 0).length;
 
   return (
     <figure>
       <figcaption className="text-sm text-muted">
-        Last {WEEKS} weeks: entries on {active} {active === 1 ? "day" : "days"}
+        Last {WEEKS} weeks: entries on {plural(active, "day")}
       </figcaption>
       <div
         role="img"
-        aria-label={`Entries per day over the last ${WEEKS} weeks. ${active} of ${count} days have entries.`}
+        aria-label={`Entries per day over the last ${WEEKS} weeks. ${active} of ${count} days have entries, ${slipped} have cheats.`}
         className="mt-3 grid grid-flow-col grid-rows-7 gap-[3px]"
         style={{ gridTemplateColumns: `repeat(${WEEKS}, minmax(0, 1fr))` }}
       >

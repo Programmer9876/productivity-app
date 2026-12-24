@@ -3,8 +3,9 @@ import { useUserData } from "@/data/context";
 import { useNow } from "@/hooks/useNow";
 import { useTimer } from "@/hooks/timer";
 import { useToast } from "@/hooks/toast";
-import { formatMinutes, formatTime } from "@/utils/date";
+import { formatMinutes, formatTime, formatTimeFrom } from "@/utils/date";
 import { dayEndsAt, planDay } from "@/utils/plan";
+import { plural, shorten } from "@/utils/text";
 import { sessionSoFar } from "@/utils/timer";
 import type { Task } from "@/types";
 
@@ -24,40 +25,46 @@ export default function PlanSummary({ tasks }: { tasks: Task[] }) {
   const spent = new Map(tracked);
   if (live?.taskId) spent.set(live.taskId, (spent.get(live.taskId) ?? 0) + live.seconds);
 
-  const plan = planDay(tasks, spent, calibration, settings, now);
+  // The task being worked on goes first, so it is the last one to be moved.
+  const ordered = [...tasks].sort(
+    (a, b) => Number(b.id === timer.taskId) - Number(a.id === timer.taskId),
+  );
+  const plan = planDay(ordered, spent, calibration, settings, now);
+  const adjusted = tasks.some((task) => task.estimateSource === "user");
   const percent = calibration ? Math.round((calibration.factor - 1) * 100) : 0;
   const cutoff = formatTime(dayEndsAt(settings.dayEnd, now));
 
   const handleDefer = () => {
     const moved = plan.defer;
     attempt(moveTasks(uid, moved, "later"), "Couldn't move those tasks. Try again.");
-    notify(moved.length === 1 ? "Moved 1 task to Later." : `Moved ${moved.length} tasks to Later.`, () =>
-      moveTasks(uid, moved, "today"),
-    );
+    notify(`Moved ${plural(moved.length, "task")} to Later.`, {
+      undo: () => moveTasks(uid, moved, "today"),
+    });
   };
 
   return (
     <div className="mt-4 rounded-lg bg-canvas p-3">
       <p>
         <strong>{formatMinutes(plan.workMin)}</strong> of work left. Start now and you finish around{" "}
-        <strong>{formatTime(plan.finishAt)}</strong>
+        <strong>{formatTimeFrom(plan.finishAt, now)}</strong>
         {plan.totalMin > plan.workMin &&
           `, with ${formatMinutes(plan.totalMin - plan.workMin)} of breaks`}
         .
       </p>
-      {Math.abs(percent) >= 10 && (
+      {adjusted && Math.abs(percent) >= 10 && (
         <p className="mt-1 text-sm text-muted">
-          Your own estimates usually run {Math.abs(percent)}% {percent > 0 ? "short" : "long"}, so
-          this is adjusted for that.
+          Your tasks usually take {Math.abs(percent)}% {percent > 0 ? "longer" : "less time"} than
+          you estimate, so this is adjusted for that.
         </p>
       )}
       {plan.overMin > 0 && (
         <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-cheat-ink">
           <p>
-            That's {formatMinutes(Math.max(1, plan.overMin))} past your {cutoff} cutoff.
+            That's {formatMinutes(Math.max(1, plan.overMin))} past your {cutoff} cutoff. Won't fit:{" "}
+            {plan.defer.map(({ title }) => shorten(title)).join(", ")}.
           </p>
           <button type="button" onClick={handleDefer} className="btn text-ink">
-            Move {plan.defer.length === 1 ? "1 task" : `${plan.defer.length} tasks`} to Later
+            Move {plural(plan.defer.length, "task")} to Later
           </button>
         </div>
       )}

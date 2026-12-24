@@ -10,11 +10,23 @@ import TaskPanel from "@/components/TaskPanel";
 import TodayCard from "@/components/TodayCard";
 import Trends from "@/components/Trends";
 import { auth } from "@/firebase";
+import { useTimer } from "@/hooks/timer";
+import { useToast } from "@/hooks/toast";
 import { useOffline } from "@/hooks/useOffline";
 
 export default function Home() {
   const [showSettings, setShowSettings] = useState(false);
   const offline = useOffline();
+  const { stop } = useTimer();
+  const { settled } = useToast();
+
+  const handleSignOut = async () => {
+    stop(); // Otherwise the round would run on while signed out.
+    const leave =
+      (await settled()) ||
+      window.confirm("Some changes haven't been saved yet. Sign out and lose them?");
+    if (leave) await signOut(auth);
+  };
 
   return (
     <div className="mx-auto max-w-6xl px-4 pb-24 pt-4">
@@ -35,7 +47,7 @@ export default function Home() {
           </button>
           <button
             type="button"
-            onClick={() => void signOut(auth)}
+            onClick={() => void handleSignOut()}
             className="btn-icon"
             aria-label="Sign out"
             title="Sign out"
@@ -53,20 +65,17 @@ export default function Home() {
 
       <main className="mt-4 space-y-4">
         <DayStart />
-        {/* Two columns on wide screens; one on phones, with the timer after the tasks. */}
-        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-          <div className="contents lg:block lg:space-y-4">
-            <TaskPanel />
-            <div className="order-1 lg:order-none">
-              <LogPanel />
-            </div>
-          </div>
-          <div className="contents lg:block lg:space-y-4">
+        {/* One column with Today last, or two with the timer and Today on the right.
+            In this order, tabbing follows the screen either way. */}
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-[auto_1fr]">
+          <TaskPanel />
+          <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block lg:space-y-4">
             <FocusTimer />
-            <div className="order-2 lg:order-none">
+            <div className="order-last lg:order-none">
               <TodayCard />
             </div>
           </div>
+          <LogPanel />
         </div>
         <Trends />
       </main>

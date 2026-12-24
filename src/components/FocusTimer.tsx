@@ -1,9 +1,8 @@
 import { useEffect } from "react";
 import { Pause, Play, Plus, SkipForward, Square } from "lucide-react";
 import { useUserData } from "@/data/context";
-import { useNow } from "@/hooks/useNow";
-import { useTimer } from "@/hooks/timer";
-import { formatClock, remainingMs, type Phase } from "@/utils/timer";
+import { useTimeLeft, useTimer } from "@/hooks/timer";
+import { formatClock, type Phase } from "@/utils/timer";
 
 const PHASE_LABELS: Record<Phase, string> = {
   focus: "Focus",
@@ -17,9 +16,7 @@ export default function FocusTimer() {
   const { tasks, settings } = useUserData();
   const { timer, toggle, stop, addMinutes } = useTimer();
   const running = timer.status === "running";
-  const now = useNow(running ? 250 : null);
-
-  const left = remainingMs(timer, now);
+  const left = useTimeLeft();
   const clock = formatClock(left);
   const isBreak = timer.phase !== "focus";
   const round = Math.min(settings.longBreakEvery, timer.rounds + (isBreak ? 0 : 1));
