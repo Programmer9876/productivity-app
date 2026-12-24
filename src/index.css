@@ -2,4 +2,80 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Channels, so Tailwind can apply opacity. The chart colours (accent and cheat)
+   were checked for colour-blind separation and contrast on each surface. */
+:root {
+  color-scheme: light dark;
+  --canvas: 243 244 248;
+  --surface: 255 255 255;
+  --ink: 24 26 36;
+  --muted: 88 92 110;
+  --line: 221 223 232;
+  --accent: 79 70 229;
+  --accent-soft: 236 237 254;
+  --on-accent: 255 255 255;
+  --cheat: 217 72 15;
+  --cheat-ink: 176 54 8;
+  --cheat-soft: 254 239 231;
+  --heat-1: 208 208 250;
+  --heat-2: 165 162 243;
+  --heat-3: 120 113 236;
+  --heat-4: 79 70 229;
+}
 
+@media (prefers-color-scheme: dark) {
+  :root {
+    --canvas: 14 15 19;
+    --surface: 23 24 28;
+    --ink: 235 236 242;
+    --muted: 160 164 181;
+    --line: 47 49 60;
+    --accent: 124 131 245;
+    --accent-soft: 35 37 66;
+    --on-accent: 14 15 19;
+    --cheat: 232 112 58;
+    --cheat-ink: 245 148 104;
+    --cheat-soft: 58 33 22;
+    --heat-1: 45 48 92;
+    --heat-2: 70 75 145;
+    --heat-3: 98 104 200;
+    --heat-4: 143 149 255;
+  }
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-ink antialiased;
+  }
+  :focus-visible {
+    @apply outline outline-2 outline-offset-2 outline-accent;
+  }
+  input,
+  select,
+  textarea {
+    @apply rounded-md border border-line bg-surface px-3 py-2 placeholder:text-muted;
+    /* Below 16px, iOS zooms the page when a field is focused. */
+    font-size: 16px;
+  }
+}
+
+@layer components {
+  .card {
+    @apply rounded-xl border border-line bg-surface p-4 sm:p-5;
+  }
+  .btn {
+    @apply inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:border-muted disabled:opacity-50;
+  }
+  .btn-primary {
+    @apply btn border-transparent bg-accent text-on-accent hover:border-transparent hover:opacity-90;
+  }
+  .btn-icon {
+    @apply inline-flex size-10 shrink-0 items-center justify-center rounded-md text-muted hover:bg-canvas hover:text-ink;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+  }
+}

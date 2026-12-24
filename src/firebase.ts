@@ -1,24 +1,35 @@
-  // src/firebase.ts
 import { initializeApp } from "firebase/app";
-import { getDatabase } from "firebase/database";
-import { getAuth } from "firebase/auth";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
+import { connectDatabaseEmulator, getDatabase } from "firebase/database";
 
+const env = import.meta.env;
 
-// Replace this with your actual config from Firebase Console
-const firebaseConfig = {
-    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
-    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
-    databaseURL: import.meta.env.VITE_FIREBASE_DB_URL,
-    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
-    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
-    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
-    appId: import.meta.env.VITE_FIREBASE_APP_ID,
-    measurementId: "G-M5RTLVHJ13"
-  };
+const REQUIRED = [
+  "VITE_FIREBASE_API_KEY",
+  "VITE_FIREBASE_AUTH_DOMAIN",
+  "VITE_FIREBASE_DB_URL",
+  "VITE_FIREBASE_PROJECT_ID",
+  "VITE_FIREBASE_APP_ID",
+] as const;
 
-// Initialize Firebase
-console.log(import.meta.env.VITE_FIREBASE_API_KEY);
-const app = initializeApp(firebaseConfig);
+/** Unset variables. The app shows these instead of a blank page. */
+export const missingConfig: string[] = REQUIRED.filter((name) => !env[name]);
+
+// The SDK throws on an empty config, which would leave nothing on screen.
+const app = initializeApp({
+  apiKey: env.VITE_FIREBASE_API_KEY || "missing",
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN,
+  databaseURL: env.VITE_FIREBASE_DB_URL || "https://missing.firebaseio.com",
+  projectId: env.VITE_FIREBASE_PROJECT_ID || "missing",
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: env.VITE_FIREBASE_APP_ID,
+});
+
+export const auth = getAuth(app);
 export const db = getDatabase(app);
-export const auth = getAuth(app); 
 
+if (env.VITE_FIREBASE_EMULATOR === "true") {
+  connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+  connectDatabaseEmulator(db, "127.0.0.1", 9000);
+}

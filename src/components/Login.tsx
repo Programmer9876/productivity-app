@@ -1,117 +1,134 @@
-import { useState } from "react";
-import { signInWithEmailAndPassword, createUserWithEmailAndPassword, sendPasswordResetEmail} from "firebase/auth";
+import { useState, type FormEvent } from "react";
+import {
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInWithEmailAndPassword,
+} from "firebase/auth";
 import { auth } from "@/firebase";
+import { authErrorCode, authErrorMessage, MIN_PASSWORD_LENGTH } from "@/utils/authErrors";
 
-
-
-
-export default function Login() {
-    const [email, setEmail] = useState("");
-    const [password, setPassword] = useState("");
-    const [error, setError] = useState("");
-    const [isSignUp, setIsSignUp] = useState(false);    
-    const handleResetPassword = async () => {
-  setError?.("");              
-  try {
-    const addr = email.trim();
-    if (!addr) {
-      setError?.("Enter your email first.");
-      return;
-    }
-    await sendPasswordResetEmail(auth, addr, {
-      // After user resets on Firebase-hosted page, they'll be redirected here:
-      url: "https://productivity-app-xi-beryl.vercel.app//login?reset=done",
-    });
-    await sendPasswordResetEmail(auth, addr);
-    setError?.("Password reset email sent.");
-  } catch (err: any) {
-    const map: Record<string, string> = {
-      "auth/missing-email": "Enter your email.",
-      "auth/invalid-email": "Invalid email address.",
-      "auth/user-not-found": "No account with that email.",
-      "auth/too-many-requests": "Too many attempts. Try again later.",
-      "auth/network-request-failed": "Network error. Check your connection.",
-    };
-    setError?.(map[err?.code ?? ""] ?? "Could not send reset email.");
-    console.error("reset error:", err);
-  }
-};
-    //send email and passward to Firebase authentication and validates or throw otherwise
-    const handleLogin = async (e: React.FormEvent) => {
-        e.preventDefault();
-        setError("");
-
-        console.log("Trying login with:", email, password); //debug
-        try {
-            await signInWithEmailAndPassword(auth, email, password);
-
-          // success — user is now signed in
-        } catch (err) {
-          if (! isSignUp)
-          {
-             console.error("Login failed:", err);
-             setError("Invalid credentials");
-          }         
-        }
-        //sign up
-        if (isSignUp) {
-          if (password.length < 6) {
-               setError("Password must be at least 6 characters.");
-          }
-          await createUserWithEmailAndPassword(auth, email, password);
-        } else {
-          await signInWithEmailAndPassword(auth, email, password);
-        }
-      };
-
-
-  return (
-    //login elements
-    <div className="p-6 max-w-sm mx-auto">
-      <h2 className="text-xl font-semibold mb-4 text-center">
-        {isSignUp ? "Create Account" : "Sign In"}
-        </h2>
-      <form onSubmit={handleLogin} className="space-y-4">
-        <input
-          type="email"
-          placeholder="Email"
-          className="w-full border p-2 rounded"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <input
-          type="password"
-          placeholder="Password"
-          className="w-full border p-2 rounded"
-          value={password}
-          onChange={(e) => setPassword(e.target.value)}
-        />
-        {error && <p className="text-red-600 text-sm">{error}</p>}
-        <button
-          type="submit"
-          className="w-full bg-blue-500 text-white py-2 rounded hover:bg-blue-600"
-        >
-          {isSignUp ? "Sign Up" : "Sign In"}
-        </button>
-      </form>
-      <button
-      type="button"
-      onClick={handleResetPassword}
-      className="mt-2 w-full text-sm text-blue-600 underline"
-      >
-  Forgot password?
-</button>
-      <button
-        type="button"
-        onClick={() => setIsSignUp(!isSignUp)}
-        className="mt-4 w-full bg-gray-200 py-2 rounded hover:bg-gray-300"
-      >
-        {isSignUp ? "Back to Sign In" : "Create Account"}
-      </button>
-    </div>
-  );
+interface Status {
+  kind: "error" | "info";
+  message: string;
 }
 
+/** Firebase only accepts return links to domains on the project's allow list. */
+async function sendReset(email: string): Promise<void> {
+  try {
+    await sendPasswordResetEmail(auth, email, { url: window.location.origin });
+  } catch (error) {
+    if (!authErrorCode(error).endsWith("-continue-uri")) throw error;
+    await sendPasswordResetEmail(auth, email);
+  }
+}
 
+export default function Login() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [isSignUp, setIsSignUp] = useState(false);
+  const [status, setStatus] = useState<Status | null>(null);
+  const [busy, setBusy] = useState(false);
 
+  const run = async (action: () => Promise<unknown>, success?: string) => {
+    setBusy(true);
+    setStatus(null);
+    try {
+      await action();
+      if (success) setStatus({ kind: "info", message: success });
+    } catch (error) {
+      setStatus({ kind: "error", message: authErrorMessage(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
 
+  const fail = (message: string) => setStatus({ kind: "error", message });
+  const address = email.trim();
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    if (!address) return fail("Enter your email.");
+    if (!password) return fail("Enter your password.");
+    if (isSignUp && password.length < MIN_PASSWORD_LENGTH) {
+      return fail(`Use at least ${MIN_PASSWORD_LENGTH} characters for your password.`);
+    }
+    const submit = isSignUp ? createUserWithEmailAndPassword : signInWithEmailAndPassword;
+    void run(() => submit(auth, address, password));
+  };
+
+  const handleReset = () => {
+    if (!address) return fail("Enter your email first, then choose Forgot password.");
+    void run(
+      () => sendReset(address),
+      `If ${address} has an account, a reset link is on its way. Check spam too.`,
+    );
+  };
+
+  return (
+    <main className="mx-auto max-w-sm px-4 py-16">
+      <h1 className="text-2xl font-bold">Commitlite</h1>
+      <p className="mt-1 text-muted">
+        Plan the day, focus, and see how long things really take.
+      </p>
+
+      <form onSubmit={handleSubmit} noValidate className="card mt-8 space-y-4">
+        <h2 className="text-lg font-semibold">{isSignUp ? "Create account" : "Sign in"}</h2>
+        <label className="block text-sm font-medium">
+          Email
+          <input
+            type="email"
+            autoComplete="email"
+            className="mt-1 w-full font-normal"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+          />
+        </label>
+        <label className="block text-sm font-medium">
+          Password
+          <input
+            type="password"
+            autoComplete={isSignUp ? "new-password" : "current-password"}
+            className="mt-1 w-full font-normal"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+          />
+        </label>
+
+        {status && (
+          <p
+            role={status.kind === "error" ? "alert" : "status"}
+            className={`text-sm ${status.kind === "error" ? "text-cheat-ink" : "text-muted"}`}
+          >
+            {status.message}
+          </p>
+        )}
+
+        <button type="submit" disabled={busy} className="btn-primary w-full">
+          {isSignUp ? "Create account" : "Sign in"}
+        </button>
+        {!isSignUp && (
+          <button
+            type="button"
+            onClick={handleReset}
+            disabled={busy}
+            className="w-full py-2 text-sm text-muted underline"
+          >
+            Forgot password?
+          </button>
+        )}
+      </form>
+
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setIsSignUp(!isSignUp);
+          setStatus(null);
+        }}
+        className="mt-4 w-full py-2 text-sm font-medium text-accent"
+      >
+        {isSignUp ? "Have an account? Sign in" : "New here? Create an account"}
+      </button>
+    </main>
+  );
+}
