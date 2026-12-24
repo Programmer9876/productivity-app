@@ -3,7 +3,6 @@ import TaskForm from "@/components/TaskForm";
 import TaskRow from "@/components/TaskRow";
 import { useUserData } from "@/data/context";
 import { toDateKey } from "@/utils/date";
-import { actualMinutes } from "@/utils/estimate";
 import type { Task } from "@/types";
 
 function TaskGroup({ title, tasks }: { title: string; tasks: Task[] }) {
@@ -29,12 +28,11 @@ function TaskList({ tasks }: { tasks: Task[] }) {
 }
 
 export default function TaskPanel() {
-  const { tasks, today, tracked } = useUserData();
+  const { tasks, today } = useUserData();
   const open = tasks.filter((task) => task.completedAt === undefined);
   const forToday = open.filter((task) => task.bucket === "today");
   const later = open.filter((task) => task.bucket === "later");
   const done = tasks.filter((task) => task.completedAt && toDateKey(task.completedAt) === today);
-  const missingTime = done.some((task) => actualMinutes(task, tracked) === undefined);
 
   return (
     <section className="card" aria-labelledby="tasks-heading" tabIndex={-1}>
@@ -57,11 +55,7 @@ export default function TaskPanel() {
       {done.length > 0 && (
         <div className="mt-4 border-t border-line pt-3">
           <h3 className="py-1 text-sm font-medium text-muted">Done today ({done.length})</h3>
-          {missingTime && (
-            <p className="text-sm text-muted">
-              Fill in how long these took and new estimates get better.
-            </p>
-          )}
+          <p className="text-sm text-muted">New estimates learn from how long these took.</p>
           <TaskList tasks={done} />
         </div>
       )}

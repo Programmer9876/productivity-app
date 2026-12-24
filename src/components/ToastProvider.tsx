@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ToastContext, type Notifier } from "@/hooks/toast";
+import { isRepeatClick } from "@/utils/clicks";
 
 const VISIBLE_MS = 6000;
 const MAX_TOASTS = 4;
@@ -55,7 +56,8 @@ function ToastItem({
         <button
           type="button"
           autoFocus={returnTo !== undefined}
-          onClick={() => {
+          onClick={(event) => {
+            if (isRepeatClick(event)) return;
             onUndo(undo);
             close();
           }}

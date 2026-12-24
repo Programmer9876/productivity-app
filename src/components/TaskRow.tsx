@@ -14,26 +14,26 @@ import { useTimeLeft, useTimer } from "@/hooks/timer";
 import { useToast } from "@/hooks/toast";
 import { isKeyboardClick, isRepeatClick } from "@/utils/clicks";
 import { formatMinutes } from "@/utils/date";
-import { actualMinutes, MAX_ESTIMATE_MIN, parseTaskInput } from "@/utils/estimate";
+import { actualMinutes, MAX_ESTIMATE_MIN } from "@/utils/estimate";
 import { shorten } from "@/utils/text";
 import { formatClock } from "@/utils/timer";
 import type { Task } from "@/types";
 
 const SAVE_FAILED = "Couldn't save that change. Try again.";
 
-/** Takes the same shorthand as the add field, so a tag or time can be typed here too. */
+/** "#Study group" -> "study-group", or null to remove the tag. */
+const normalizeTag = (input: string) =>
+  input.replace(/^[\s#]+/, "").trim().replace(/\s+/g, "-").toLowerCase() || null;
+
 function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
   const { uid } = useUserData();
   const { attempt } = useToast();
-  const original = task.tag ? `${task.title} #${task.tag}` : task.title;
-  const [text, setText] = useState(original);
+  const [title, setTitle] = useState(task.title);
+  const [tag, setTag] = useState(task.tag ?? "");
   const [estimate, setEstimate] = useState(String(task.estimateMin));
 
-  // Left alone when untouched, or a title like "Run 5m" would lose its "5m".
-  const { title, tag, estimateMin: typed } = text === original ? task : parseTaskInput(text);
-  const fromField = Math.min(MAX_ESTIMATE_MIN, Math.round(Number(estimate)));
-  const minutes = text === original ? fromField : (typed ?? fromField);
-  const valid = title !== "" && minutes >= 1;
+  const minutes = Math.min(MAX_ESTIMATE_MIN, Math.round(Number(estimate)));
+  const valid = title.trim() !== "" && minutes >= 1;
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -41,8 +41,8 @@ function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
     const changed = minutes !== task.estimateMin;
     attempt(
       updateTask(uid, task.id, {
-        title,
-        tag: tag ?? null,
+        title: title.trim(),
+        tag: normalizeTag(tag),
         ...(changed ? { estimateMin: minutes, estimateSource: "user" as const } : {}),
       }),
       SAVE_FAILED,
@@ -58,11 +58,19 @@ function EditTask({ task, onClose }: { task: Task; onClose: () => void }) {
     >
       <input
         autoFocus
-        aria-label="Task"
-        className="min-w-0 flex-1 basis-48"
-        maxLength={250}
-        value={text}
-        onChange={(event) => setText(event.target.value)}
+        aria-label="Task title"
+        className="min-w-0 flex-1 basis-full"
+        maxLength={200}
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+      />
+      <input
+        aria-label="Tag"
+        placeholder="#tag"
+        className="w-32"
+        maxLength={40}
+        value={tag}
+        onChange={(event) => setTag(event.target.value)}
       />
       <input
         type="number"

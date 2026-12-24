@@ -17,15 +17,21 @@ import { useOffline } from "@/hooks/useOffline";
 export default function Home() {
   const [showSettings, setShowSettings] = useState(false);
   const offline = useOffline();
-  const { stop } = useTimer();
+  const [signingOut, setSigningOut] = useState(false);
+  const { timer, toggle } = useTimer();
   const { settled } = useToast();
 
   const handleSignOut = async () => {
-    stop(); // Otherwise the round would run on while signed out.
+    setSigningOut(true);
     const leave =
       (await settled()) ||
       window.confirm("Some changes haven't been saved yet. Sign out and lose them?");
-    if (leave) await signOut(auth);
+    if (leave) {
+      // Paused, it waits for the next sign-in instead of running on without the user.
+      if (timer.status === "running") toggle();
+      await signOut(auth);
+    }
+    setSigningOut(false);
   };
 
   return (
@@ -48,6 +54,7 @@ export default function Home() {
           <button
             type="button"
             onClick={() => void handleSignOut()}
+            disabled={signingOut}
             className="btn-icon"
             aria-label="Sign out"
             title="Sign out"

@@ -5,6 +5,7 @@ import { TimerContext, type TimerControls } from "@/hooks/timer";
 import { useToast } from "@/hooks/toast";
 import { playChime, unlockChime } from "@/utils/chime";
 import * as timers from "@/utils/timer";
+import type { Task } from "@/types";
 import type { Timer } from "@/utils/timer";
 
 function load(key: string): Timer | undefined {
@@ -32,7 +33,7 @@ function endMessage(ended: Timer, following: Timer): string {
 
 /** Runs the focus timer, saves finished focus time, and keeps tabs in step. */
 export default function TimerProvider({ children }: { children: ReactNode }) {
-  const { uid, settings, tasks } = useUserData();
+  const { uid, settings, tasks, today } = useUserData();
   const { notify, attempt } = useToast();
   const storageKey = `commitlite:timer:${uid}`;
 
@@ -88,11 +89,19 @@ export default function TimerProvider({ children }: { children: ReactNode }) {
 
   // The task can also be finished or deleted in another tab or on another device.
   // This runs before the next effect so that a round is not credited past that.
+  const lastTasks = useRef<Task[]>(undefined);
   useEffect(() => {
-    if (!timer.taskId) return;
-    const task = tasks.find(({ id }) => id === timer.taskId);
-    if (!task || task.completedAt) release(timer.taskId, task?.completedAt);
-  }, [tasks, timer.taskId, release]);
+    const before = lastTasks.current;
+    lastTasks.current = tasks;
+    const { taskId } = timer;
+    const isOpen = (list: Task[]) =>
+      list.some((task) => task.id === taskId && task.completedAt === undefined);
+    if (!taskId || isOpen(tasks)) return;
+    // Not known to be open here before either: this tab is behind the one that
+    // started the round, and has no say in it.
+    if (before && !isOpen(before)) return;
+    release(taskId, tasks.find(({ id }) => id === taskId)?.completedAt);
+  }, [tasks, timer, release]);
 
   // Finish a phase when its time is up, including one that ran out while the
   // page was closed or the laptop asleep.
@@ -132,6 +141,15 @@ export default function TimerProvider({ children }: { children: ReactNode }) {
     if (current.durationMs === timers.phaseLength(current.phase, settings)) return;
     change(timers.idle(settings, current));
   }, [settings, change]);
+
+  // A new day starts from round one.
+  const lastDay = useRef(today);
+  useEffect(() => {
+    if (lastDay.current === today) return;
+    lastDay.current = today;
+    const current = latest.current;
+    if (current.status === "idle") change(timers.idle(settings, { taskId: current.taskId }));
+  }, [today, settings, change]);
 
   useEffect(() => {
     const syncFromOtherTab = (event: StorageEvent) => {

@@ -93,24 +93,38 @@ describe("tasks", () => {
     await user.keyboard("{Enter}");
     expect(stored().entries).toEqual({});
 
+    // The second click of a double-click lands on the older message.
     const [first, second] = screen.getAllByRole("button", { name: "Undo" });
-    await user.click(second);
-    await user.click(first);
+    fireEvent.click(second, { detail: 1, clientY: 600 });
+    fireEvent.click(first, { detail: 2, clientY: 600 });
+    expect(titles()).toEqual(["Bravo"]);
+    fireEvent.click(first, { detail: 1, clientY: 700 });
     expect(titles().sort()).toEqual(["Alpha", "Bravo"]);
     expect(stored().entries).toMatchObject({ e: { text: "Ran" } });
   });
 
-  it("changes a tag and time through the edit field, and leaves an untouched title alone", async () => {
-    const user = open({ tasks: { a: task("Run 5m", { tag: "gym" }) } });
-    await user.click(button("Edit Run 5m"));
-    await user.click(button("Save"));
-    expect(stored().tasks!.a).toEqual(task("Run 5m", { tag: "gym" }));
-    expect(button("Edit Run 5m")).toHaveFocus();
+  it("edits the title, tag and estimate exactly as typed", async () => {
+    const user = open({ tasks: { a: task("2 minute pitch", { tag: "work" }) } });
+    await user.click(button("Edit 2 minute pitch"));
+    await user.type(screen.getByLabelText("Task title"), " for Sam #1");
+    await user.clear(screen.getByLabelText("Tag"));
+    await user.type(screen.getByLabelText("Tag"), "#Study group{Enter}");
+    expect(stored().tasks!.a).toEqual(task("2 minute pitch for Sam #1", { tag: "study-group" }));
+    expect(button("Edit 2 minute pitch for Sam #1")).toHaveFocus();
 
-    await user.click(button("Edit Run 5m"));
-    await user.clear(screen.getByLabelText("Task"));
-    await user.type(screen.getByLabelText("Task"), "Essay #work 1h{Enter}");
-    expect(stored().tasks!.a).toMatchObject({ title: "Essay", tag: "work", estimateMin: 60, estimateSource: "user" });
+    await user.click(button("Edit 2 minute pitch for Sam #1"));
+    await user.clear(screen.getByLabelText("Tag"));
+    await user.clear(screen.getByLabelText("Estimate in minutes"));
+    await user.type(screen.getByLabelText("Estimate in minutes"), "50{Enter}");
+    expect(stored().tasks!.a).toEqual(
+      task("2 minute pitch for Sam #1", { estimateMin: 50, estimateSource: "user" }),
+    );
+  });
+
+  it("shows what it understood before adding", async () => {
+    const user = open();
+    await user.type(screen.getByLabelText("New task"), "20 minutes of reading #fun");
+    expect(screen.getByText(/for “reading” #fun/)).toBeInTheDocument();
   });
 
   it("keeps a time saved on another device when the field is only passed through", async () => {
@@ -159,6 +173,19 @@ describe("timer", () => {
     expect(button("Pause")).toBeInTheDocument();
   });
 
+  it("leaves a round alone when this tab doesn't know its task yet", async () => {
+    const user = open({ tasks: { a: task("Essay") } });
+    await user.click(button("Focus on Essay"));
+    const [key] = Object.keys(localStorage);
+    const elsewhere = { ...JSON.parse(localStorage.getItem(key)!), taskId: "added-in-the-other-tab" };
+    fireEvent(window, new StorageEvent("storage", { key, newValue: JSON.stringify(elsewhere) }));
+    expect(button("Pause")).toBeInTheDocument();
+    const { addLog } = await import("@/data/actions");
+    await addLog("me", "More data arrives");
+    expect(await screen.findByText("More data arrives")).toBeInTheDocument();
+    expect(button("Pause")).toBeInTheDocument();
+  });
+
   it("stops when the task is finished on another device, at the time it was finished", async () => {
     const user = open({ tasks: { a: task("Essay") } });
     await user.click(button("Focus on Essay"));
@@ -181,15 +208,18 @@ describe("log", () => {
   it("looks back at earlier days, skipping empty ones", async () => {
     const user = open(data);
     expect(screen.queryByText("Read")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("New entry"), "Half-written");
     await user.click(button("Earlier day"));
     expect(screen.getByRole("heading", { name: "Yesterday's log" })).toBeInTheDocument();
     expect(button("Delete entry: Read")).toBeInTheDocument();
     await user.click(button("Earlier day"));
     expect(screen.getByText("Swam")).toBeInTheDocument();
     expect(button("Earlier day")).toBeDisabled();
+    expect(screen.getByLabelText("New entry")).not.toBeVisible();
     await user.click(button("Later day"));
     await user.click(button("Later day"));
-    expect(screen.getByLabelText("New entry")).toBeInTheDocument();
+    expect(screen.getByLabelText("New entry")).toBeVisible();
+    expect(screen.getByLabelText("New entry")).toHaveValue("Half-written");
   });
 
   it("mentions yesterday's cheats in the check-in", () => {
@@ -213,14 +243,15 @@ describe("safety", () => {
     expect(stored().lastActiveDate).toBe("2025-05-21");
   });
 
-  it("saves the round in progress before signing out", async () => {
+  it("pauses the round in progress when signing out", async () => {
     const user = open();
     await user.click(button("Start"));
     vi.setSystemTime(NOON + 3 * MINUTE);
     await user.click(button("Sign out"));
     await waitFor(() => expect(signOut).toHaveBeenCalledTimes(1));
-    expect(Object.values(stored().sessions!)).toEqual([{ startedAt: NOON, seconds: 180 }]);
-    expect(button("Start")).toBeInTheDocument();
+    vi.setSystemTime(NOON + 60 * MINUTE);
+    expect(button("Resume")).toBeInTheDocument();
+    expect(screen.getByRole("timer")).toHaveTextContent("22:00");
   });
 
   it("warns before leaving or signing out with unsaved changes", async () => {
@@ -234,12 +265,14 @@ describe("safety", () => {
     await user.type(screen.getByLabelText("New entry"), "Ran{Enter}");
     await waitFor(() => expect(leaving()).toBe(false));
 
+    await user.click(button("Start"));
     database.loseConnection();
     await user.type(screen.getByLabelText("New entry"), "Swam{Enter}");
     expect(leaving()).toBe(true);
     await user.click(button("Sign out"));
     await waitFor(() => expect(confirm).toHaveBeenCalled(), { timeout: 3000 });
     expect(signOut).not.toHaveBeenCalled();
+    expect(button("Pause")).toBeInTheDocument();
   });
 
   it("keeps working when the chart can't load", async () => {

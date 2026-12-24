@@ -163,7 +163,10 @@ export default function LogPanel() {
           </button>
         </div>
       </div>
-      {day === today && <LogForm />}
+      {/* Hidden, not removed, so a half-written entry is still there on return. */}
+      <div hidden={day !== today}>
+        <LogForm />
+      </div>
       {shown.length > 0 ? (
         <ul className="mt-3 divide-y divide-line">
           {shown.map((log) => (

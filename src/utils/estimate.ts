@@ -204,14 +204,31 @@ const HOURS = String.raw`(\d+(?:\.\d+)?)\s*(?:h|hrs?|hours?)`;
 const MINUTES = String.raw`(\d+)\s*(?:m|mins?|minutes?)`;
 /** "45m", "1.5 hours", "1h30", "1h 30m", "1 hour and 30 minutes". */
 const TIME = String.raw`(?:${HOURS}(?:\s*(?:,|and)?\s*${MINUTES}|(\d{2}))?|${MINUTES})`;
-/** Only at either end, so "Run 5m intervals" keeps its title. More tags may follow. */
-const TIME_AT_END = new RegExp(
-  String.raw`(?:^|\s)(?:(?:~|for|about)\s*)?[(\[]?${TIME}[)\]]?\.?(?=(?:\s+#\S+)*$)`,
-  "i",
-);
-const TIME_AT_START = new RegExp(String.raw`^${TIME}(?:\s*[-–:,]\s*|\s+)(?=\S)`, "i");
-/** After these words a time is part of the task: "essay due in 48h", "3 x 10m". */
-const TIME_BELONGS_TO_TITLE = /(?:^|\s)(?:to|in|within|every|by|due|and|x)$/i;
+const APPROX = String.raw`(?:~|about)\s*`;
+/** Tags may follow the time. */
+const END = String.raw`\.?(?=(?:\s+#\S+)*$)`;
+
+/**
+ * Where a time is read as the estimate, tried in this order. A leading time has
+ * to be unmistakable, because plenty of titles start with an amount: "100m
+ * sprint", "24 hour gym", "1 minute pitch". Anywhere else it stays in the title.
+ */
+const TIME_PATTERNS = [
+  // "Write essay (45m)"
+  new RegExp(String.raw`(?:^|\s)[(\[](?:${APPROX})?${TIME}[)\]]${END}`, "i"),
+  // "Write essay for 45m"
+  new RegExp(String.raw`(?:^|\s)(?:${APPROX}|for\s+)?${TIME}${END}`, "i"),
+  // "45 min: write essay", "20 minutes of reading"
+  new RegExp(String.raw`^${TIME}(?:\s*[-–:,]\s*|\s+of\s+)(?=[^\s\d])`, "i"),
+  // "45m write essay", "1h30 write essay"
+  /^(?:(\d(?:\.\d+)?|1[0-2])h(?:\s?(\d+)m|(\d{2}))?|([5-9]|[1-8]\d|90)m)\s+(?:(?:for|to|on)\s+)?(?=[^\s\d])/,
+];
+
+/** After these words a time is part of the task: "meet at 8h30", "3 x 10m". */
+const TIME_BELONGS_TO_TITLE =
+  /(?:^|\s)(?:to|at|in|within|every|by|due|and|before|until|from|under|than|\d+\s*x)$/i;
+/** But not after "in" when it is part of the verb: "team check in 15m". */
+const VERB_WITH_IN = /(?:check|sign|log|plug|turn|hand|move|clock|fill)[\s-]in$/i;
 
 export const MAX_ESTIMATE_MIN = 24 * 60;
 
@@ -221,11 +238,12 @@ export function parseTaskInput(input: string): ParsedTask {
   const text = input.replace(TAG, " ").replace(/\s+/g, " ").trim();
   const untimed = { title: text, tag };
 
-  const match = text.match(TIME_AT_END) ?? text.match(TIME_AT_START);
+  const pattern = TIME_PATTERNS.find((candidate) => candidate.test(text));
+  const match = pattern && text.match(pattern);
   if (match?.index === undefined) return untimed;
 
   const before = text.slice(0, match.index).trim();
-  if (TIME_BELONGS_TO_TITLE.test(before)) return untimed;
+  if (TIME_BELONGS_TO_TITLE.test(before) && !VERB_WITH_IN.test(before)) return untimed;
   const after = text.slice(match.index + match[0].length).trim();
   const title = `${before.replace(/\s*[-–,:~]$/, "")} ${after}`.trim();
   // "45m" on its own is a title, not a task without one.

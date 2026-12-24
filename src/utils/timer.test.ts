@@ -61,6 +61,9 @@ describe("timer", () => {
     expect(advance(round, DEFAULT_SETTINGS, T0 + 31 * MIN, "break")).toMatchObject({
       phase: "focus", status: "idle", rounds: 1, taskId: "task",
     });
+    expect(advance(round, DEFAULT_SETTINGS, T0 + 16 * 60 * MIN, "break")).toMatchObject({
+      phase: "focus", status: "idle", rounds: 0, taskId: "task",
+    });
   });
 
   it("counts a round resumed on a later day towards that day", () => {

@@ -128,13 +128,17 @@ export function next(timer: Timer, settings: Settings): Timer {
 
 /**
  * What follows a phase that ran out. A focus round leads straight into its
- * break, counted from when the round ended; if that is over too, into a new round.
+ * break, counted from when the round ended; if that is over too, into a new
+ * round, or a new sitting once enough time has passed.
  */
 export function advance(timer: Running, settings: Settings, now: number, breakId: string): Timer {
   const following = next(timer, settings);
   if (timer.phase !== "focus") return following;
   const rest = start(following, timer.endsAt, breakId);
-  return isFinished(rest, now) ? next(rest, settings) : rest;
+  if (!isFinished(rest, now)) return rest;
+  return now - rest.endsAt < NEW_SITTING_MS
+    ? next(rest, settings)
+    : idle(settings, { taskId: timer.taskId });
 }
 
 /** 83000 -> "1:23". Rounded up, so it reads 0:00 only when time is up. */

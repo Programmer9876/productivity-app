@@ -64,7 +64,8 @@ export default function TaskForm() {
       {suggestion && (
         <div className="mt-3 space-y-2 text-sm">
           <p aria-live="polite">
-            <strong>{formatMinutes(estimateMin)}</strong>{" "}
+            <strong>{formatMinutes(estimateMin)}</strong>
+            {title !== input.trim() && ` for “${title}”${tag ? ` #${tag}` : ""}`}{" "}
             <span className="text-muted">
               {chosen === undefined
                 ? `– ${explain(suggestion, tag)}`
